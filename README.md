@@ -3,6 +3,13 @@
 Task manager macOS pribadi: cepat, bisa dipakai penuh dari keyboard, dengan Notion sebagai database.
 Semua perubahan disimpan di SQLite lokal dulu, lalu dikirim ke Notion di latar belakang.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/today-dark.png">
+  <img src="docs/today-light.png" width="980" alt="Jendela Picu: sidebar berisi daftar, area, dan proyek, serta task hari ini dengan yang terlambat di atas">
+</picture>
+
+Semua data di gambar fiktif.
+
 ## Pemakaian
 
 | Tombol | Fungsi |
@@ -25,6 +32,8 @@ Panduan singkatnya ada di menu Help, "Tutorial".
 
 Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
 Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
+
+<img src="docs/add-task.png" width="980" alt="Menulis task: besok, jam 14, #akademik, dan p1 disorot, dengan hasil bacaannya di bawah kolom">
 
 - `jam 2` berarti 02.00; tulis `jam 2 siang` untuk 14.00.
 - `senin depan` berarti Senin di minggu kalender berikutnya.
