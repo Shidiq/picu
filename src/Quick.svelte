@@ -42,7 +42,7 @@
     padding: 13px;
     /* The panel often opens over a window of the same color. Matches its corner radius. */
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 14px;
   }
 
   p {

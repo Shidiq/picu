@@ -36,7 +36,7 @@ pub fn setup(app: &AppHandle, dir: &Path) -> tauri::Result<()> {
         .hides_on_deactivate(false)
         .has_shadow(true)
         .transparent(true)
-        .corner_radius(10.0)
+        .corner_radius(14.0)
         .with_window(|window| {
             window
                 .decorations(false)

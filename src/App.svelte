@@ -3,6 +3,7 @@
   import Composer from './lib/Composer.svelte'
   import Details from './lib/Details.svelte'
   import Editor from './lib/Editor.svelte'
+  import Icon, { type IconName } from './lib/Icon.svelte'
   import Keys from './lib/Keys.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
@@ -65,6 +66,8 @@
   let adding = $state(false)
   let limit = $state(BATCH)
   let atLogin = $state(false)
+  /** Height of the bar the list scrolls under. */
+  let top = $state(56)
 
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
@@ -439,6 +442,8 @@
     }
   }
 
+  const statusIcon = (state: Status['state']): IconName => (state === 'pending' ? 'repeat' : state)
+
   const isOpen = (kind: View['kind'], arg?: string) =>
     view.kind === kind && (arg === undefined || ('arg' in view && view.arg === arg))
 
@@ -471,7 +476,8 @@
         aria-current={isOpen('project', project.id) ? 'page' : undefined}
         onclick={() => show({ kind: 'project', arg: project.id })}
       >
-        <span>{project.name}</span>
+        <Icon name={area ? 'area' : 'project'} />
+        <span class="name">{project.name}</span>
         {#if project.count}<span class="count">{project.count}</span>{/if}
       </button>
     {/each}
@@ -481,17 +487,21 @@
 <div class="app">
   <aside>
     <div class="drag" data-tauri-drag-region></div>
-    <input
-      type="search"
-      aria-label="Cari task"
-      placeholder="Cari ( / )"
-      autocomplete="off"
-      spellcheck="false"
-      bind:this={search}
-      bind:value={query}
-      oninput={onsearch}
-      onkeydown={onsearchkey}
-    />
+    <div class="search">
+      <Icon name="search" />
+      <input
+        type="search"
+        aria-label="Cari task"
+        placeholder="Cari"
+        autocomplete="off"
+        spellcheck="false"
+        bind:this={search}
+        bind:value={query}
+        oninput={onsearch}
+        onkeydown={onsearchkey}
+      />
+      <kbd>/</kbd>
+    </div>
     <nav aria-label="Daftar">
       {#each VIEWS as item (item.kind)}
         <button
@@ -499,7 +509,8 @@
           aria-current={isOpen(item.kind) ? 'page' : undefined}
           onclick={() => show({ kind: item.kind })}
         >
-          <span>{item.name}</span>
+          <Icon name={item.kind} />
+          <span class="name">{item.name}</span>
           {#if item.kind !== 'completed' && side?.counts[item.kind]}
             <span class="count">{side.counts[item.kind]}</span>
           {/if}
@@ -509,28 +520,31 @@
       {@render group('Proyek', false)}
     </nav>
     <button class={['sync', { failed: status.state === 'failed' }]} onclick={showDetails}>
-      {statusText(status)}
+      <Icon name={statusIcon(status.state)} />
+      <span class="name">{statusText(status)}</span>
     </button>
   </aside>
 
   <main>
-    <header data-tauri-drag-region>
-      <h1>{heading}</h1>
-      <button class="button" onclick={startAdding}>Tambah task <kbd>A</kbd></button>
-    </header>
-    {#if adding}
-      <div class="add">
-        <Composer
-          bind:this={composer}
-          {view}
-          {today}
-          onadded={added}
-          onclose={stopAdding}
-          onerror={(message) => say(message, { error: true })}
-        />
-      </div>
-    {/if}
-    <div class="list" bind:this={list}>
+    <div class="top" bind:offsetHeight={top}>
+      <header data-tauri-drag-region>
+        <h1>{heading}</h1>
+        <button class="button add-button" onclick={startAdding}><Icon name="add" /> Tambah task <kbd>A</kbd></button>
+      </header>
+      {#if adding}
+        <div class="add">
+          <Composer
+            bind:this={composer}
+            {view}
+            {today}
+            onadded={added}
+            onclose={stopAdding}
+            onerror={(message) => say(message, { error: true })}
+          />
+        </div>
+      {/if}
+    </div>
+    <div class="list" bind:this={list} style:padding-top="{top + 6}px" style:scroll-padding-top="{top + 6}px">
       {#each sections as section (section.name)}
         {#if section.name}
           <div class="section">
@@ -560,7 +574,10 @@
       {#if rows.length > limit}
         {#key limit}<div {@attach more}></div>{/key}
       {:else if side && !rows.length}
-        <p class="empty">{EMPTY[view.kind]}</p>
+        <div class="empty">
+          <Icon name={view.kind} size={36} />
+          <p>{EMPTY[view.kind]}</p>
+        </div>
       {/if}
     </div>
   </main>
@@ -642,29 +659,77 @@
     overflow-y: auto;
   }
 
-  .nav {
+  .search {
+    position: relative;
+    color: var(--muted);
+  }
+
+  .search > :global(svg) {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    pointer-events: none;
+  }
+
+  .search input {
+    padding-left: 30px;
+    color: var(--text);
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  .search kbd {
+    position: absolute;
+    top: 6px;
+    right: 10px;
+    pointer-events: none;
+  }
+
+  .search input:focus + kbd,
+  .search input:not(:placeholder-shown) + kbd {
+    display: none;
+  }
+
+  .nav,
+  .sync {
     display: flex;
-    justify-content: space-between;
+    align-items: center;
     gap: 8px;
     width: 100%;
     padding: 5px 8px;
-    border-radius: 6px;
+    border-radius: 8px;
   }
 
-  .nav span:first-child {
+  .nav > :global(svg) {
+    color: var(--muted);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .nav:hover {
+  .nav:hover,
+  .sync:hover {
     background: var(--hover);
+  }
+
+  .nav:active,
+  .sync:active {
+    background: var(--line);
   }
 
   .nav[aria-current] {
     color: var(--accent);
     background: var(--hover);
     font-weight: 600;
+  }
+
+  .nav[aria-current] > :global(svg) {
+    color: inherit;
   }
 
   .count {
@@ -677,6 +742,7 @@
     margin: 0;
     font-size: 12px;
     font-weight: 600;
+    letter-spacing: 0.01em;
     color: var(--muted);
   }
 
@@ -685,28 +751,40 @@
   }
 
   .sync {
-    padding: 5px 8px;
-    overflow: hidden;
     color: var(--muted);
     font-size: 12px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    border-radius: 6px;
   }
 
-  .sync:hover {
-    background: var(--hover);
-  }
-
-  .failed {
+  .sync.failed {
     color: var(--high);
   }
 
   main {
-    display: flex;
-    flex-direction: column;
+    position: relative;
     min-width: 0;
     min-height: 0;
+  }
+
+  .top {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: 0;
+    right: 0;
+  }
+
+  /* The list fades out under the bar instead of ending at a line. */
+  .top::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: 0 0 -6px;
+    background: var(--glass);
+    -webkit-backdrop-filter: blur(24px) saturate(1.6);
+    backdrop-filter: blur(24px) saturate(1.6);
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 14px), transparent);
+    pointer-events: none;
   }
 
   header {
@@ -720,15 +798,22 @@
   h1 {
     margin: 0;
     overflow: hidden;
-    font-size: 20px;
-    line-height: 1.3;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
   }
 
-  header button {
+  .add-button {
+    display: flex;
     flex: none;
+    align-items: center;
+    gap: 6px;
+    padding-left: 9px;
+    background: var(--bg);
   }
 
   .add {
@@ -736,8 +821,7 @@
   }
 
   .list {
-    flex: 1;
-    min-height: 0;
+    height: 100%;
     padding: 0 10px 64px;
     overflow-y: auto;
   }
@@ -755,9 +839,36 @@
     list-style: none;
   }
 
+  .section button {
+    padding: 2px 8px;
+    margin: -2px -8px;
+    border-radius: 6px;
+  }
+
+  .section button:hover {
+    background: var(--hover);
+  }
+
+  .section button:active {
+    background: var(--line);
+  }
+
   .empty {
-    margin: 24px 10px;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    margin: 18vh 24px 0;
     color: var(--muted);
+    text-align: center;
+  }
+
+  .empty > :global(svg) {
+    color: var(--accent);
+  }
+
+  .empty p {
+    max-width: 34ch;
+    margin: 0;
   }
 
   .toast {
@@ -777,8 +888,17 @@
     padding: 8px 14px;
     color: var(--bg);
     background: var(--text);
-    border-radius: 6px;
+    border-radius: 12px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
     pointer-events: auto;
+    animation: rise 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  }
+
+  /* Starts visible, like every animation here. */
+  @keyframes rise {
+    from {
+      transform: translateY(10px);
+    }
   }
 
   .toast span {

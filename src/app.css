@@ -13,6 +13,12 @@
   --medium: light-dark(#9a5b00, #dba545);
   --token: light-dark(#cfe6e1, #24504a);
   --low: light-dark(#3868a8, #86b0e8);
+  /* The row the keyboard acts on. */
+  --select: light-dark(#e3edea, #26332f);
+  /* Chrome that content scrolls or sits under. Readable even where the blur is missing. */
+  --glass: light-dark(rgb(255 254 252 / 0.88), rgb(29 28 26 / 0.86));
+  --sheet: light-dark(rgb(255 254 252 / 0.94), rgb(38 37 34 / 0.94));
+  --shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.08), 0 20px 56px rgb(0 0 0 / 0.24);
   font: 13.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text);
   background: var(--bg);
@@ -63,7 +69,7 @@ select {
   padding: 6px 8px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
 }
 
 textarea {
@@ -85,7 +91,14 @@ textarea {
 .button {
   padding: 5px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
+  transition: transform 120ms ease-out;
+}
+
+/* Answers the press itself, not the release. */
+.button:active {
+  transform: scale(0.96);
+  transition-duration: 0s;
 }
 
 .button:hover {
@@ -96,6 +109,11 @@ textarea {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--on-accent);
+  font-weight: 600;
+}
+
+.button.primary:hover {
+  background: color-mix(in srgb, var(--accent) 90%, var(--text));
 }
 
 dialog {
@@ -104,11 +122,21 @@ dialog {
   margin-top: 72px;
   padding: 0;
   color: var(--text);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  /* The only elevated surface in the app. */
-  box-shadow: 0 12px 40px rgb(0 0 0 / 0.22);
+  background: var(--sheet);
+  border: 0;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  /* Spelled out: older WebKit ignores variables in the prefixed property. */
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  /* Starts visible: WebKit freezes animations while the window is covered. Closing is instant. */
+  animation: materialize 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+@keyframes materialize {
+  from {
+    transform: scale(0.97);
+  }
 }
 
 /* A dialog without controls gets the focus itself; it is not something to operate. */
@@ -117,10 +145,36 @@ dialog:focus-visible {
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / 0.12);
+  background: light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.4));
 }
 
 kbd {
   font: inherit;
   color: var(--muted);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--bg);
+    --sheet: var(--bg);
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --line: light-dark(#8a857a, #8a857a);
+    --muted: light-dark(#4a463f, #cfcac0);
+    --glass: var(--bg);
+    --sheet: var(--bg);
+    --shadow: 0 0 0 1px var(--text);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }

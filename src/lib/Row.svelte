@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Project, Task } from './backend.ts'
   import { label } from './dates.ts'
+  import Icon from './Icon.svelte'
 
   let {
     task,
@@ -50,7 +51,7 @@
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8.3l2.4 2.4 4.6-5" /></svg>
   </button>
   <span class="title">{task.title || 'Tanpa judul'}</span>
-  {#if task.repeats && !task.complete}<span class="due">{task.repeats}</span>{/if}
+  {#if task.repeats && !task.complete}<span class="due repeats"><Icon name="repeat" size={12} />{task.repeats}</span>{/if}
   {#if due}<span class={['due', { overdue }]}>{due}</span>{/if}
   {#if names}<span class="project">{names}</span>{/if}
 </li>
@@ -59,35 +60,81 @@
   li {
     display: flex;
     align-items: center;
+    position: relative;
     gap: 10px;
     height: 34px;
     padding: 0 12px 0 10px;
-    border-bottom: 1px solid var(--line);
+    border-radius: 8px;
   }
 
-  li:hover,
-  .current {
+  /* Lines up with the titles, and makes way for the selection. */
+  li:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    right: 12px;
+    bottom: 0;
+    left: 37px;
+    height: 1px;
+    background: var(--line);
+  }
+
+  .current::after,
+  li:has(+ :global(.current))::after {
+    visibility: hidden;
+  }
+
+  li:hover {
     background: var(--hover);
   }
 
+  .current,
+  .current:hover {
+    background: var(--select);
+  }
+
   .check {
+    position: relative;
     flex: none;
     width: 17px;
     height: 17px;
-    border: 1.5px solid var(--muted);
+    color: var(--muted);
+    border: 1.5px solid currentColor;
     border-radius: 50%;
+    transition: transform 120ms ease-out;
+  }
+
+  /* The whole height of the row, up to the title, hits the checkbox. */
+  .check::before {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+
+  .check:active {
+    transform: scale(0.86);
+    transition-duration: 0s;
   }
 
   .check path {
     fill: none;
     stroke: currentColor;
     stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     opacity: 0;
   }
 
   .check:hover path,
   .complete .check path {
     opacity: 1;
+  }
+
+  .complete .check {
+    background: currentColor;
+  }
+
+  .complete .check path {
+    stroke: var(--bg);
   }
 
   .check svg {
@@ -97,22 +144,20 @@
   .rank0,
   .rank1,
   .rank2 {
-    border-width: 2.5px;
+    border-width: 2px;
+    background: color-mix(in srgb, currentColor 14%, transparent);
   }
 
   .rank0 {
     color: var(--high);
-    border-color: var(--high);
   }
 
   .rank1 {
     color: var(--medium);
-    border-color: var(--medium);
   }
 
   .rank2 {
     color: var(--low);
-    border-color: var(--low);
   }
 
   .title {
@@ -133,6 +178,13 @@
     flex: none;
     color: var(--muted);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .repeats {
+    display: flex;
+    align-items: center;
+    gap: 4px;
   }
 
   .overdue {

@@ -174,7 +174,7 @@
     grid-area: 1 / 1;
     padding: 8px 10px;
     border: 1px solid transparent;
-    border-radius: 6px;
+    border-radius: 8px;
     font: inherit;
     font-size: 15px;
     line-height: 22px;
@@ -212,12 +212,15 @@
     display: flex;
     justify-content: space-between;
     padding: 4px 10px;
-    border-radius: 6px;
+    border-radius: 8px;
   }
 
-  li[aria-selected='true'],
   li:hover {
     background: var(--hover);
+  }
+
+  li[aria-selected='true'] {
+    background: var(--select);
   }
 
   p {

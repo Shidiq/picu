@@ -105,7 +105,8 @@
     border: 0;
     border-bottom: 1px solid var(--line);
     border-radius: 0;
-    font-size: 15px;
+    background: none;
+    font-size: 16px;
     outline: none;
   }
 
@@ -122,12 +123,16 @@
     justify-content: space-between;
     gap: 16px;
     padding: 6px 8px;
-    border-radius: 6px;
+    border-radius: 8px;
+  }
+
+  li[role='option']:hover {
+    background: var(--hover);
   }
 
   li[aria-selected='true'],
-  li[role='option']:hover {
-    background: var(--hover);
+  li[aria-selected='true']:hover {
+    background: var(--select);
   }
 
   .none {
