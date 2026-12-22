@@ -3,6 +3,7 @@
   import Composer from './lib/Composer.svelte'
   import Details from './lib/Details.svelte'
   import Editor from './lib/Editor.svelte'
+  import Keys from './lib/Keys.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
   import Shortcut from './lib/Shortcut.svelte'
@@ -32,6 +33,7 @@
     | { kind: 'edit'; task: Task }
     | { kind: 'details'; details: SyncDetails }
     | { kind: 'shortcut' }
+    | { kind: 'keys' }
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -269,6 +271,11 @@
     if (!dialog && document.activeElement === document.body) focusRow()
   }
 
+  function showKeys() {
+    // The edit form may hold unsaved changes.
+    if (dialog?.kind !== 'edit') dialog = { kind: 'keys' }
+  }
+
   function dateOptions(tasks: Task[]): Option[] {
     const to = (date: string | null, time: string | null = null) => () => {
       const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} task`
@@ -330,6 +337,7 @@
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
+      { label: 'Daftar pintasan keyboard', hint: '⌘/', run: showKeys },
       { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
       ...(side?.projects ?? []).map((p) => ({
         label: p.name,
@@ -443,7 +451,7 @@
     else if (!dialog) undo()
   }
 
-  follow((next) => (status = next), load, undoFocused)
+  follow((next) => (status = next), load, undoFocused, showKeys)
   load()
   loginItem().then((on) => (atLogin = on))
   // Says so when another app already holds the Quick Add shortcut.
@@ -597,6 +605,8 @@
   />
 {:else if dialog?.kind === 'shortcut'}
   <Shortcut onsaved={(keys) => say(`Pintasan Quick Add: ${keys}`)} onclose={closeDialog} />
+{:else if dialog?.kind === 'keys'}
+  <Keys onclose={closeDialog} />
 {/if}
 
 <style>

@@ -12,7 +12,7 @@ use std::time::Duration;
 use chrono::Local;
 use picu_core::{App, Client, Command, Config, Engine, Signal, Status, Store, Timing};
 use serde_json::Value;
-use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+use tauri::menu::{HELP_SUBMENU_ID, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -105,6 +105,7 @@ fn open_in_notion(url: String) -> Result<(), String> {
 
 /// The standard menu, except that Undo is ours: the built-in item swallows Cmd+Z and only
 /// knows about text. The page decides whether to undo typing or the last task change.
+/// Help, which is empty by default, lists the keyboard shortcuts.
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
     for item in menu.items()? {
@@ -114,6 +115,9 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
             edit.remove_at(0)?;
             edit.insert(&MenuItem::with_id(app, "undo", "Undo", true, Some("CmdOrCtrl+Z"))?, 0)?;
         }
+    }
+    if let Some(MenuItemKind::Submenu(help)) = menu.get(HELP_SUBMENU_ID) {
+        help.append(&MenuItem::with_id(app, "keys", "Pintasan Keyboard", true, Some("CmdOrCtrl+/"))?)?;
     }
     Ok(menu)
 }
@@ -130,6 +134,10 @@ fn main() {
         .on_menu_event(|app, event| match event.id().as_ref() {
             "undo" => {
                 let _ = app.emit("undo", ());
+            }
+            "keys" => {
+                show(app);
+                let _ = app.emit("keys", ());
             }
             "add" => quick::toggle(app),
             "open" => show(app),
