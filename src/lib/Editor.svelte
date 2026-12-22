@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Command, Task } from './backend.ts'
+  import { call, type Command, type Parsed, type Task } from './backend.ts'
 
   let {
     task,
@@ -21,6 +21,11 @@
   let title = $state(original.title)
   let note = $state(original.note)
   let status = $state(original.status ?? '')
+  let repeat = $state(original.repeats)
+  /** Checked while typing, so saving can refuse without closing the form. */
+  let repeatOk = $state(true)
+  // svelte-ignore state_referenced_locally
+  let checked = repeat
   let chosen = $state([...original.tags])
   let dialog: HTMLDialogElement
 
@@ -32,9 +37,23 @@
 
   $effect(() => dialog.showModal())
 
+  async function checkRepeat() {
+    const text = repeat
+    let ok = !text.trim() || text === original.repeats
+    if (!ok) {
+      const { title, time, recurrence } = await call<Parsed>({ cmd: 'parse', text, ignored: [], caret: 0 })
+      ok = !!recurrence && !title && !time
+    }
+    if (text !== repeat) return
+    checked = text
+    repeatOk = ok
+  }
+
   function save(event?: Event) {
     event?.preventDefault()
-    if (!title.trim()) return
+    // Enter came before the last check returned.
+    if (checked !== repeat) return void checkRepeat().then(() => checked === repeat && save())
+    if (!title.trim() || !repeatOk) return
     const same = chosen.length === original.tags.length && chosen.every((t) => original.tags.includes(t))
     onsave({
       cmd: 'update',
@@ -43,6 +62,7 @@
       note: note === original.note ? undefined : note,
       status: status === (original.status ?? '') ? undefined : status,
       tags: same ? undefined : $state.snapshot(chosen),
+      repeat: repeat === original.repeats ? undefined : repeat,
     })
     onclose()
   }
@@ -61,6 +81,13 @@
       <select bind:value={status}>
         {#each withCurrent(statuses, [original.status ?? '']) as option (option)}<option>{option}</option>{/each}
       </select>
+    </label>
+    <label>
+      Berulang
+      <input type="text" bind:value={repeat} placeholder="tiap senin, setiap 2 minggu, tiap tanggal 5" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
+      {#if !repeatOk}
+        <span id="repeat-error" class="error">Tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5.</span>
+      {/if}
     </label>
     <fieldset>
       <legend>Tags</legend>
@@ -119,6 +146,11 @@
     width: auto;
     margin: 0;
     accent-color: var(--accent);
+  }
+
+  label > .error {
+    color: var(--high);
+    font-size: 12px;
   }
 
   .none {

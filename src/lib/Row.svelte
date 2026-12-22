@@ -50,6 +50,7 @@
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8.3l2.4 2.4 4.6-5" /></svg>
   </button>
   <span class="title">{task.title || 'Tanpa judul'}</span>
+  {#if task.repeats && !task.complete}<span class="due">{task.repeats}</span>{/if}
   {#if due}<span class={['due', { overdue }]}>{due}</span>{/if}
   {#if names}<span class="project">{names}</span>{/if}
 </li>

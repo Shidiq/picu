@@ -1,0 +1,134 @@
+# Picu
+
+Task manager macOS pribadi: cepat, bisa dipakai penuh dari keyboard, dengan Notion sebagai database.
+Semua perubahan disimpan di SQLite lokal dulu, lalu dikirim ke Notion di latar belakang.
+
+## Pemakaian
+
+| Tombol | Fungsi |
+| :--- | :--- |
+| `⌃⌥Spasi` | Quick Add di atas aplikasi apa pun (ubah lewat `⌘K`, "Ubah pintasan Quick Add") |
+| `A` | Tambah task di jendela utama |
+| `↑` `↓` atau `J` `K` | Berpindah |
+| `X` | Selesai, atau buka lagi |
+| `E` atau `Enter` | Edit judul, catatan, status, pengulangan, tag |
+| `T` / `⇧T` | Jadwal ulang satu task / semua yang terlambat |
+| `M` | Pindah proyek |
+| `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |
+| `/` | Cari |
+| `⌘K` | Semua perintah |
+| `⌘Z` | Urungkan |
+| `⌘O` | Buka page di Notion |
+
+Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
+Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
+
+- `jam 2` berarti 02.00; tulis `jam 2 siang` untuk 14.00.
+- `senin depan` berarti Senin di minggu kalender berikutnya.
+
+### Task berulang
+
+- Menyelesaikan task berulang membuat satu task baru dengan tanggal berikutnya, baik diselesaikan di Picu
+  maupun di Notion. Yang lama tetap Done sebagai riwayat. Isi page (di bawah property) tidak ikut disalin.
+- Tanggal berikutnya selalu setelah hari ini, jadi task yang lama terlambat tidak menumpuk.
+- Mengurungkan atau membuka lagi di Picu juga membatalkan task baru itu, kecuali sudah kamu ubah.
+- Status `Delegate` dan `Decluter` menghentikan pengulangan. Mengosongkan "Berulang" di form edit juga.
+- `tiap tanggal 31` jatuh di hari terakhir pada bulan yang lebih pendek.
+
+## Memasang dan memperbarui
+
+Butuh Xcode Command Line Tools, Rust 1.90 atau lebih baru, dan Node dengan Corepack.
+
+Sekali saja di setiap Mac, buat identitas tanda tangan lokal:
+
+```bash
+dev/signing.sh
+```
+
+Build pertama setelahnya meminta izin memakai kunci itu. Pilih **Always Allow**.
+
+Pasang, atau perbarui setelah kode berubah:
+
+```bash
+dev/install.sh
+```
+
+Skrip ini membangun aplikasi, menutup Picu, mengganti `/Applications/Picu.app`, lalu membukanya lagi.
+Data tidak tersentuh.
+
+Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di menu bar tanpa jendela.
+
+## Lokasi data
+
+| Apa | Di mana |
+| :--- | :--- |
+| Database lokal | `~/Library/Application Support/id.picu.desktop/picu.db` |
+| ID database Notion dan pintasan | `~/Library/Application Support/id.picu.desktop/config.json` |
+| Token Notion | Keychain login, item `picu-notion` |
+| Buka saat login | `~/Library/LaunchAgents/id.picu.desktop.login.plist` |
+
+Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status di kiri bawah "Tersinkron": semua task ditarik ulang dari Notion.
+Perubahan yang masih "menunggu" hanya ada di berkas itu.
+
+## Token
+
+Simpan atau ganti token. Perintah ini meminta token tanpa menampilkannya:
+
+```bash
+security add-generic-password -U -s picu-notion -a notion -w
+```
+
+Lalu tutup dan buka lagi Picu.
+
+Mencabut token:
+
+1. Buka <https://www.notion.so/profile/integrations>, pilih connection Picu, lalu ganti (refresh) atau hapus
+   secret-nya. Token lama langsung tidak berlaku.
+2. Hapus salinannya dari Mac:
+
+```bash
+security delete-generic-password -s picu-notion -a notion
+```
+
+Batas keamanannya: Picu membaca token lewat program `security` bawaan macOS, sehingga program lain yang berjalan
+sebagai pengguna Mac ini juga bisa memintanya. Item yang hanya bisa dibaca Picu butuh sertifikat Apple Developer;
+tanpa itu, macOS menanyakan izin ulang setelah setiap build.
+
+## Menambah task dari iPhone
+
+Aplikasi Shortcuts bisa mengirim task langsung ke Notion. Picu menariknya paling lama 5 menit kemudian, atau
+begitu jendelanya dibuka.
+
+**Risiko:** token tersimpan sebagai teks biasa di dalam shortcut. Siapa pun yang bisa membuka shortcut itu, atau
+menerima salinannya, bisa membaca dan mengubah semua yang boleh diakses token. Karena itu:
+
+- Buat connection Notion **terpisah** untuk iPhone, jangan pakai token Picu. Beri kemampuan *Insert content* saja,
+  dan akses ke Task Tracker saja. Jika iPhone hilang, cabut connection itu tanpa mengganggu Picu.
+- Jangan membagikan shortcut-nya, juga lewat tautan iCloud.
+
+Langkahnya di Shortcuts:
+
+1. **Ask for Input**, tipe Text, pertanyaan "Task baru".
+2. **Get Contents of URL** dengan URL `https://api.notion.com/v1/pages`, Method **POST**.
+3. Headers: `Authorization` = `Bearer TOKEN_IPHONE`, `Notion-Version` = `2026-12-01`.
+4. Request Body **File**, isinya aksi **Text** berikut. Ganti `ID_TASK_TRACKER` dengan data source ID, dan
+   `INPUT` dengan variabel dari langkah 1:
+
+```json
+{
+  "parent": { "type": "data_source_id", "data_source_id": "ID_TASK_TRACKER" },
+  "properties": { "Nama Task": { "title": [{ "text": { "content": "INPUT" } }] } }
+}
+```
+
+5. Tambahkan header `Content-Type` = `application/json`.
+
+Judul yang memuat tanda kutip ganda akan merusak JSON ini. Hindari, atau susun body lewat pilihan **JSON** di
+Shortcuts. Task masuk ke Inbox dengan status Not started; teksnya tidak dibaca parser Picu.
+
+## Jika ada masalah
+
+Status sinkronisasi ada di kiri bawah jendela. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca
+catatan konflik (nilai Notion yang tertimpa perubahanmu).
+
+Catatan untuk pengembangan ada di `CLAUDE.md`.

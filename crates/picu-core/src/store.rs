@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, Local, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -17,8 +17,10 @@ use uuid::Uuid;
 
 use crate::model::{Fields, Patch, Project, Schema, Task};
 use crate::notion::RemotePage;
+use crate::recurrence::Rule;
 
-const MIGRATIONS: &[&str] = &["
+const MIGRATIONS: &[&str] = &[
+    "
 CREATE TABLE tasks (
     id TEXT PRIMARY KEY,
     page_id TEXT UNIQUE,
@@ -56,7 +58,12 @@ CREATE TABLE conflicts (
     at INTEGER NOT NULL
 ) STRICT;
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
-"];
+",
+    "
+-- The task that follows this one in a repeating series.
+ALTER TABLE tasks ADD COLUMN next_id TEXT;
+",
+];
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -66,6 +73,8 @@ pub enum StoreError {
     Json(#[from] serde_json::Error),
     #[error("Judul task tidak boleh kosong")]
     EmptyTitle,
+    #[error("Pengulangan tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5")]
+    UnknownRepetition,
     #[error("Task tidak ditemukan")]
     NoSuchTask,
     #[error("Hanya task yang dibuat di aplikasi ini yang bisa dibatalkan")]
@@ -188,14 +197,7 @@ impl Store {
             fields.set_due(fields.due.clone());
         }
         let id = Uuid::new_v4().to_string();
-        self.write(|tx| {
-            tx.execute(
-                "INSERT INTO tasks (id, client_id, fields, created_at) VALUES (?1, ?1, '{}', ?2)",
-                params![id, now_ms()],
-            )?;
-            enqueue(tx, &id, "create", &fields.to_patch())?;
-            rebase(tx, &id, now_ms())
-        })?;
+        self.write(|tx| insert_new(tx, &id, &fields))?;
         Ok(id)
     }
 
@@ -235,37 +237,18 @@ impl Store {
                     tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND failed IS NOT NULL", [id])?
                 }
             };
-            if op.as_deref() == Some("create") { Ok(()) } else { rebase(tx, id, now_ms()) }
+            if op.as_deref() == Some("create") {
+                return Ok(());
+            }
+            let before = fields_of(tx, id)?;
+            rebase(tx, id, now_ms())?;
+            withdraw_next(tx, id, &before)
         })
     }
 
     /// Undoes a creation: forgets the task if it was never sent, otherwise queues its page for trash.
     pub fn discard_created(&mut self, id: &str) -> Result<()> {
-        self.write(|tx| {
-            let client_id: Option<String> = tx
-                .query_row("SELECT client_id FROM tasks WHERE id = ?1", [id], |r| r.get(0))
-                .optional()?
-                .ok_or(StoreError::NoSuchTask)?;
-            if client_id.as_deref() != Some(id) {
-                return Err(StoreError::NotCreatedHere);
-            }
-            let never_sent = tx
-                .query_row(
-                    "SELECT 1 FROM outbox WHERE task_id = ?1 AND op = 'create' AND sent_at IS NULL",
-                    [id],
-                    |_| Ok(()),
-                )
-                .optional()?
-                .is_some();
-            if never_sent {
-                tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
-                return Ok(());
-            }
-            tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND sent_at IS NULL", [id])?;
-            enqueue(tx, id, "trash", &Patch::new())?;
-            tx.execute("UPDATE tasks SET hidden = 'discarded' WHERE id = ?1", [id])?;
-            Ok(())
-        })
+        self.write(|tx| discard(tx, id))
     }
 
     /// Puts permanently failed changes back in the queue.
@@ -283,6 +266,16 @@ impl Store {
         let schema = self.schema()?;
         let row = self.conn.query_row(&format!("{SELECT_TASK} WHERE id = ?1"), [id], read_row).optional()?;
         row.map(|r| r.into_task(&schema)).transpose()
+    }
+
+    /// The task that took over when a repeating task was completed.
+    pub fn next_of(&self, id: &str) -> Result<Option<Task>> {
+        let next: Option<String> = self
+            .conn
+            .query_row("SELECT next_id FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+            .optional()?
+            .flatten();
+        next.map_or(Ok(None), |next| self.task(&next))
     }
 
     pub fn view(&self, view: &View, today: NaiveDate) -> Result<Vec<Task>> {
@@ -688,8 +681,116 @@ fn edit(tx: &Transaction, id: &str, change: impl FnOnce(&mut Fields)) -> Result<
     if !patch.is_empty() {
         queue_update(tx, id, &patch)?;
         rebase(tx, id, now_ms())?;
+        withdraw_next(tx, id, &before)?;
     }
     Ok(after.diff(&before))
+}
+
+fn insert_new(tx: &Transaction, id: &str, fields: &Fields) -> Result<()> {
+    tx.execute(
+        "INSERT INTO tasks (id, client_id, fields, created_at) VALUES (?1, ?1, '{}', ?2)",
+        params![id, now_ms()],
+    )?;
+    enqueue(tx, id, "create", &fields.to_patch())?;
+    rebase(tx, id, now_ms())
+}
+
+/// Takes back a task created here: forgets it if it was never sent, otherwise queues its page for trash.
+fn discard(tx: &Transaction, id: &str) -> Result<()> {
+    let client_id: Option<String> = tx
+        .query_row("SELECT client_id FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .ok_or(StoreError::NoSuchTask)?;
+    if client_id.as_deref() != Some(id) {
+        return Err(StoreError::NotCreatedHere);
+    }
+    let never_sent = tx
+        .query_row(
+            "SELECT 1 FROM outbox WHERE task_id = ?1 AND op = 'create' AND sent_at IS NULL",
+            [id],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some();
+    if never_sent {
+        tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+        return Ok(());
+    }
+    tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND sent_at IS NULL", [id])?;
+    enqueue(tx, id, "trash", &Patch::new())?;
+    tx.execute("UPDATE tasks SET hidden = 'discarded' WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Creates the next task of a series when one was done at `at`. `Delegate` and `Decluter` end
+/// a series, and so does a rule that is over or not understood.
+///
+/// The new ID follows from the finished task and the date, so a completion that is seen again
+/// (after restoring an old database, say) leads to the same task and never to a second one.
+fn create_next(tx: &Transaction, id: &str, fields: &Fields, at: i64) -> Result<()> {
+    if !(fields.done || fields.status.as_deref() == Some("Done")) {
+        return Ok(());
+    }
+    let Ok(rule) = fields.recurrence.parse::<Rule>() else { return Ok(()) };
+    let done_on = DateTime::from_timestamp_millis(at).unwrap_or_default().with_timezone(&Local).date_naive();
+    let due = fields.due.as_ref().and_then(|d| d.local()).map_or(done_on, |(date, _)| date);
+    let Some(date) = rule.next(due, due.max(done_on)) else { return Ok(()) };
+
+    // Duplicating a page in Notion copies its Client ID; the page ID tells such twins apart.
+    let origin: String = tx.query_row(
+        "SELECT CASE WHEN client_id IS NOT NULL AND page_id IS NOT NULL
+                       AND EXISTS (SELECT 1 FROM tasks o WHERE o.client_id = t.client_id AND o.id <> t.id)
+                     THEN page_id ELSE COALESCE(client_id, page_id, id) END
+         FROM tasks t WHERE id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
+    // A next task that was taken back keeps its ID, hence the attempt number.
+    for attempt in 0.. {
+        let name = format!("picu:{origin}:{date}:{attempt}");
+        let next = Uuid::new_v5(&Uuid::NAMESPACE_OID, name.as_bytes()).to_string();
+        let known: Option<(String, Option<String>)> = tx
+            .query_row("SELECT id, hidden FROM tasks WHERE id = ?1 OR client_id = ?1", [&next], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .optional()?;
+        let next = match known {
+            Some((_, Some(_hidden))) => continue,
+            Some((known, None)) => known,
+            None => {
+                insert_new(tx, &next, &fields.repeated(date, rule.pinned(due).to_string()))?;
+                next
+            }
+        };
+        tx.execute("UPDATE tasks SET next_id = ?2 WHERE id = ?1", params![id, next])?;
+        break;
+    }
+    Ok(())
+}
+
+/// Reopening a task here takes back the next one, unless that one has been worked with since.
+fn withdraw_next(tx: &Transaction, id: &str, before: &Fields) -> Result<()> {
+    let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
+    if !schema.is_complete(before) || schema.is_complete(&fields_of(tx, id)?) {
+        return Ok(());
+    }
+    let next: Option<(String, String)> = tx
+        .query_row(
+            "SELECT id, fields FROM tasks WHERE hidden IS NULL AND client_id = id
+               AND id = (SELECT next_id FROM tasks WHERE id = ?1)",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    tx.execute("UPDATE tasks SET next_id = NULL WHERE id = ?1", [id])?;
+    let Some((next, fields)) = next else { return Ok(()) };
+    let fields: Fields = serde_json::from_str(&fields)?;
+    let untouched = fields
+        .due
+        .as_ref()
+        .and_then(|d| d.local())
+        .is_some_and(|(date, _)| before.repeated(date, fields.recurrence.clone()) == fields);
+    if untouched { discard(tx, &next) } else { Ok(()) }
 }
 
 fn enqueue(tx: &Transaction, id: &str, op: &str, patch: &Patch) -> Result<()> {
@@ -735,6 +836,7 @@ fn rebase(tx: &Transaction, id: &str, at: i64) -> Result<()> {
         tx.query_row("SELECT fields, base, completed_at FROM tasks WHERE id = ?1", [id], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })?;
+    let known = old != "{}";
     let old: Fields = serde_json::from_str(&old)?;
     let mut fields: Fields = base.map(|b| serde_json::from_str(&b)).transpose()?.unwrap_or_default();
     for patch in patches(tx, id)? {
@@ -749,6 +851,10 @@ fn rebase(tx: &Transaction, id: &str, at: i64) -> Result<()> {
         "UPDATE tasks SET fields = ?2, completed_at = ?3 WHERE id = ?1",
         params![id, serde_json::to_string(&fields)?, completed_at],
     )?;
+    // A row that was only just inserted has no earlier state: nobody saw it being completed.
+    if known && !schema.is_complete(&old) && schema.is_complete(&fields) {
+        create_next(tx, id, &fields, at)?;
+    }
     Ok(())
 }
 

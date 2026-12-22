@@ -16,6 +16,8 @@ export interface Task {
   note: string
   recurrence: string
   complete: boolean
+  /** The repetition in words, empty if there is none. */
+  repeats: string
   /** Local date and time of the due date. */
   date: string | null
   time: string | null
@@ -68,6 +70,13 @@ export interface Added {
   place: string
 }
 
+/** What completing a task led to. */
+export interface Completed {
+  next: Task | null
+  /** It repeats by a rule Picu does not understand, so nothing follows. */
+  unknown_rule: boolean
+}
+
 export type Command =
   | { cmd: 'sidebar' | 'undo' | 'details' | 'retry' | 'refresh' }
   | { cmd: 'view'; view: View }
@@ -77,7 +86,7 @@ export type Command =
   | { cmd: 'reschedule'; ids: string[]; date: string | null; time: string | null }
   | { cmd: 'move'; id: string; project: string | null }
   | { cmd: 'prioritize'; id: string; priority: string | null }
-  | { cmd: 'update'; id: string; title?: string; note?: string; status?: string; tags?: string[] }
+  | { cmd: 'update'; id: string; title?: string; note?: string; status?: string; tags?: string[]; repeat?: string }
 
 export const native = '__TAURI_INTERNALS__' in window
 
@@ -95,6 +104,11 @@ export async function call<T = null>(command: Command): Promise<T> {
 
 export function openInNotion(url: string): Promise<void> {
   return native ? invoke('open_in_notion', { url }) : Promise.resolve()
+}
+
+/** Whether Picu opens at login, after changing it if `on` is given. */
+export function loginItem(on?: boolean): Promise<boolean> {
+  return native ? invoke('login_item', { on }) : Promise.resolve(false)
 }
 
 /** The Quick Add shortcut in readable form, after changing it if `keys` is given. */

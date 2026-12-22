@@ -5,6 +5,7 @@ pub mod keychain;
 pub mod model;
 pub mod notion;
 pub mod parser;
+pub mod recurrence;
 pub mod store;
 pub mod sync;
 

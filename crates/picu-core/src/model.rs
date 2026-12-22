@@ -71,6 +71,13 @@ impl Fields {
         self.set_due(self.due.clone());
     }
 
+    /// The next task of a repeating series: the same task, active again on `date`.
+    pub fn repeated(&self, date: NaiveDate, recurrence: String) -> Self {
+        let mut next = Fields { done: false, status: None, recurrence, ..self.clone() };
+        next.reschedule(Some(date), None);
+        next
+    }
+
     /// The fields that must change to turn `self` into `other`.
     pub fn diff(&self, other: &Fields) -> Patch {
         let before = self.to_patch();

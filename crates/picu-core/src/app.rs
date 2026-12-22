@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use crate::model::{Due, Fields, Patch, Task};
 use crate::parser::{self, Parsed};
+use crate::recurrence::Rule;
 use crate::store::{Store, StoreError, View};
 use crate::sync::Signal;
 
@@ -58,6 +59,8 @@ pub enum Command {
         note: Option<String>,
         status: Option<String>,
         tags: Option<Vec<String>>,
+        /// `tiap senin`, or empty to stop repeating.
+        repeat: Option<String>,
     },
     Undo,
     /// Refused changes and the conflict log.
@@ -93,6 +96,8 @@ struct Row {
     task: Task,
     date: Option<NaiveDate>,
     time: Option<String>,
+    /// The repetition in words, or as written when it is not understood. Empty if there is none.
+    repeats: String,
 }
 
 /// An active task that is due at a time of day.
@@ -157,7 +162,7 @@ impl App {
                 return Ok(json!({
                     "title": parsed.title, "date": parsed.date, "time": parsed.time.map(clock),
                     "project": project, "tags": parsed.tags, "priority": parsed.priority,
-                    "recurrence": parsed.recurrence, "tokens": parsed.tokens,
+                    "recurrence": parsed.recurrence.map(|r| r.to_string()), "tokens": parsed.tokens,
                     "suggestions": parser::suggest(&text, caret, &context),
                 }));
             }
@@ -171,7 +176,13 @@ impl App {
                 self.remember(format!("Ditambahkan: {title}"), Undo::Created(id.clone()));
                 return Ok(json!({ "id": id, "title": title, "place": place.unwrap_or("Inbox") }));
             }
-            Command::Complete { id } => self.edit("Selesai", id, Fields::complete)?,
+            Command::Complete { id } => {
+                self.edit("Selesai", id.clone(), Fields::complete)?;
+                let next = self.store.next_of(&id)?.map(row);
+                let recurrence = self.store.task(&id)?.map(|t| t.fields.recurrence).unwrap_or_default();
+                let unknown = !recurrence.is_empty() && recurrence.parse::<Rule>().is_err();
+                return Ok(json!({ "next": next, "unknown_rule": unknown }));
+            }
             Command::Reopen { id } => self.edit("Dibuka lagi", id, Fields::reopen)?,
             Command::Reschedule { ids, date, time } => {
                 let time = time.and_then(|t| NaiveTime::parse_from_str(&t, "%H:%M").ok());
@@ -188,12 +199,23 @@ impl App {
             Command::Prioritize { id, priority } => {
                 self.edit("Prioritas diubah", id, |f| f.priority = priority)?;
             }
-            Command::Update { id, title, note, status, tags } => {
+            Command::Update { id, title, note, status, tags, repeat } => {
+                let repeat = match repeat.as_deref().map(str::trim) {
+                    None => None,
+                    Some("") => Some(None),
+                    Some(text) => Some(Some(parser::repetition(text).ok_or(StoreError::UnknownRepetition)?)),
+                };
                 let schema = self.store.schema()?;
                 self.edit("Diubah", id, |f| {
                     f.title = title.map_or_else(|| f.title.clone(), |t| t.trim().to_owned());
                     f.note = note.unwrap_or_else(|| f.note.clone());
                     f.tags = tags.unwrap_or_else(|| f.tags.clone());
+                    if let Some(rule) = repeat {
+                        if let (Some(rule), None) = (&rule, &f.due) {
+                            f.set_due(Some(Due::on(rule.first(today))));
+                        }
+                        f.recurrence = rule.map(|r| r.to_string()).unwrap_or_default();
+                    }
                     if status.is_some() && f.status != status {
                         f.status = status;
                         // `Done` the checkbox always follows `Done` the status.
@@ -279,7 +301,7 @@ fn compose(parsed: Parsed, view: View, today: NaiveDate) -> Fields {
     fields.projects = parsed.project.into_iter().collect();
     fields.tags = parsed.tags;
     fields.priority = parsed.priority;
-    fields.recurrence = parsed.recurrence.unwrap_or_default();
+    fields.recurrence = parsed.recurrence.map(|r| r.to_string()).unwrap_or_default();
     let mut date = parsed.date;
     match view {
         View::Today => date = date.or(Some(today)),
@@ -305,7 +327,13 @@ fn clock(time: NaiveTime) -> String {
 
 fn row(task: Task) -> Row {
     let due = task.fields.due.as_ref().and_then(|d| d.local());
-    Row { date: due.map(|(date, _)| date), time: due.and_then(|(_, time)| time).map(clock), task }
+    let repeats = task.fields.recurrence.parse::<Rule>().map(|rule| rule.describe());
+    Row {
+        date: due.map(|(date, _)| date),
+        time: due.and_then(|(_, time)| time).map(clock),
+        repeats: repeats.unwrap_or_else(|()| task.fields.recurrence.clone()),
+        task,
+    }
 }
 
 #[cfg(test)]
@@ -427,6 +455,71 @@ mod tests {
         let agenda = app.agenda().unwrap();
         let titles: Vec<_> = agenda.reminders.iter().map(|r| r.title.as_str()).collect();
         assert_eq!((titles, agenda.today), (vec!["sooner", "later"], 1));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn completing_a_repeating_task_makes_the_next_one_and_undo_takes_it_back() {
+        let (mut app, path) = app();
+        let text = "Laporan 2099-01-05 jam 9 tiap senin";
+        let added = call(&mut app, json!({ "cmd": "add", "text": text, "view": { "kind": "inbox" } }));
+        let id = &added["id"];
+        let before = view(&mut app, "inbox");
+        let complete = json!({ "cmd": "complete", "id": id });
+
+        let done = call(&mut app, complete.clone());
+        let next = &done["next"];
+        assert_eq!(next["date"], "2099-01-12");
+        assert_eq!(next["time"], "09:00");
+        assert_eq!(next["repeats"], "tiap senin");
+        assert_eq!((&next["title"], &next["status"]), (&json!("Laporan"), &json!("Backlog")));
+        assert_eq!((view(&mut app, "inbox").len(), view(&mut app, "completed").len()), (1, 1));
+
+        call(&mut app, json!({ "cmd": "undo" }));
+        assert_eq!(view(&mut app, "inbox"), before);
+
+        // Again, then reopened from the list: same next task, and it goes away the same way.
+        assert_eq!(call(&mut app, complete.clone())["next"]["id"], next["id"]);
+        call(&mut app, json!({ "cmd": "reopen", "id": id }));
+        assert_eq!(view(&mut app, "inbox"), before);
+
+        // A next task that was worked with stays, and completing again adds no second one.
+        call(&mut app, complete.clone());
+        call(&mut app, json!({ "cmd": "update", "id": next["id"], "note": "mulai dicicil" }));
+        call(&mut app, json!({ "cmd": "reopen", "id": id }));
+        assert_eq!(view(&mut app, "inbox").len(), 2);
+        assert_eq!(call(&mut app, complete)["next"]["id"], next["id"]);
+        assert_eq!(view(&mut app, "inbox").len(), 1);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_series_ends_or_changes_as_asked() {
+        let (mut app, path) = app();
+        let mut add = |text: &str| {
+            call(&mut app, json!({ "cmd": "add", "text": text, "view": { "kind": "inbox" } }))["id"].clone()
+        };
+        let (plain, given_up, stopped, custom) = (add("a"), add("b tiap hari"), add("c tiap hari"), add("d"));
+        call(&mut app, json!({ "cmd": "update", "id": given_up, "status": "Decluter" }));
+        call(&mut app, json!({ "cmd": "update", "id": stopped, "repeat": "" }));
+        assert_eq!(call(&mut app, json!({ "cmd": "complete", "id": stopped }))["next"], Value::Null);
+
+        // Repeating needs a date to start from.
+        call(&mut app, json!({ "cmd": "update", "id": plain, "repeat": "tiap hari" }));
+        let row = view(&mut app, "inbox").into_iter().find(|r| r["id"] == plain).unwrap();
+        assert_eq!(row["date"], json!(Local::now().date_naive()));
+        let bad = json!({ "cmd": "update", "id": plain, "repeat": "kadang" });
+        let bad = app.run(serde_json::from_value(bad).unwrap());
+        assert!(matches!(bad, Err(StoreError::UnknownRepetition)));
+        // Any way of getting to Done counts.
+        call(&mut app, json!({ "cmd": "update", "id": plain, "status": "Done" }));
+
+        app.store.edit(custom.as_str().unwrap(), |f| f.recurrence = "FREQ=DAILY;COUNT=3".into()).unwrap();
+        let done = call(&mut app, json!({ "cmd": "complete", "id": custom }));
+        assert_eq!(done, json!({ "next": null, "unknown_rule": true }));
+
+        let left: Vec<_> = view(&mut app, "inbox").iter().map(|r| r["title"].clone()).collect();
+        assert_eq!(left, ["a"]);
         std::fs::remove_file(path).unwrap();
     }
 }

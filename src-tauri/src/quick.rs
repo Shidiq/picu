@@ -98,7 +98,7 @@ pub fn shortcut(app: AppHandle, state: State<Keys>, keys: Option<String>) -> Res
                 let _ = app.global_shortcut().unregister(*old);
             }
             *current = Ok(new);
-            let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+            let dir = crate::data_dir(&app).map_err(|e| e.to_string())?;
             save(&dir, &keys).map_err(|e| format!("Pintasan aktif, tetapi tidak tersimpan: {e}"))?;
         }
     }

@@ -9,11 +9,13 @@
   import {
     call,
     follow,
+    loginItem,
     native,
     openInNotion,
     shortcut,
     type Added,
     type Command,
+    type Completed,
     type Details as SyncDetails,
     type Parsed,
     type Sidebar,
@@ -59,6 +61,7 @@
   let query = $state('')
   let adding = $state(false)
   let limit = $state(BATCH)
+  let atLogin = $state(false)
 
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
@@ -191,7 +194,23 @@
 
   function toggle(task: Task) {
     if (task.complete) run({ cmd: 'reopen', id: task.id }, `Dibuka lagi: ${task.title}`)
-    else run({ cmd: 'complete', id: task.id }, `Selesai: ${task.title}`)
+    else complete(task)
+  }
+
+  async function complete(task: Task) {
+    try {
+      const { next, unknown_rule } = await call<Completed>({ cmd: 'complete', id: task.id })
+      const when = next?.date && [label(next.date, today), next.time].filter(Boolean).join(' ')
+      const after = when
+        ? `. Berikutnya ${when}`
+        : unknown_rule
+          ? `. Pengulangan “${task.repeats}” tidak dikenali, jadi task berikutnya tidak dibuat`
+          : ''
+      say(`Selesai: ${task.title}${after}`, { undo: true })
+    } catch (error) {
+      say(String(error), { error: true })
+    }
+    await load()
   }
 
   function prioritize(task: Task, rank: number) {
@@ -229,6 +248,15 @@
   function added({ title, place }: Added) {
     say(`Ditambahkan ke ${place}: ${title}`, { undo: true })
     load()
+  }
+
+  async function toggleLogin() {
+    try {
+      atLogin = await loginItem(!atLogin)
+      say(atLogin ? 'Picu akan terbuka saat login, hanya di menu bar' : 'Picu tidak lagi terbuka saat login')
+    } catch (error) {
+      say(String(error), { error: true })
+    }
   }
 
   async function showDetails() {
@@ -301,6 +329,7 @@
       { label: 'Cari', hint: '/', run: () => search.focus() },
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
+      { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
       { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
       ...(side?.projects ?? []).map((p) => ({
         label: p.name,
@@ -416,6 +445,7 @@
 
   follow((next) => (status = next), load, undoFocused)
   load()
+  loginItem().then((on) => (atLogin = on))
   // Says so when another app already holds the Quick Add shortcut.
   shortcut().catch((error) => say(String(error), { error: true }))
 </script>

@@ -1,5 +1,6 @@
 //! Desktop shell: windows, menu bar, the command bridge, and a thread that runs the sync engine.
 
+mod login;
 mod quick;
 mod reminders;
 
@@ -117,7 +118,13 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     Ok(menu)
 }
 
+/// Where the database and settings live. `PICU_DIR` points test runs somewhere else.
+fn data_dir(app: &AppHandle) -> tauri::Result<PathBuf> {
+    std::env::var_os("PICU_DIR").map_or_else(|| app.path().app_data_dir(), |dir| Ok(dir.into()))
+}
+
 fn main() {
+    let hidden = std::env::args().any(|arg| arg == "--hidden");
     let app = tauri::Builder::default()
         .menu(menu)
         .on_menu_event(|app, event| match event.id().as_ref() {
@@ -130,8 +137,8 @@ fn main() {
         })
         .plugin(tauri_nspanel::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+        .setup(move |app| {
+            let dir = data_dir(app.handle())?;
             std::fs::create_dir_all(&dir)?;
             let store = Store::open(&dir.join("picu.db"))?;
             let (signals, receiver) = unbounded_channel();
@@ -145,6 +152,9 @@ fn main() {
             reminders::setup(app.handle());
             refresh(app.handle());
             let handle = app.handle().clone();
+            if !hidden {
+                show(app.handle());
+            }
             std::thread::Builder::new().name("sync".into()).spawn(move || sync(&handle, &dir, receiver))?;
             Ok(())
         })
@@ -166,6 +176,7 @@ fn main() {
             status,
             visible,
             open_in_notion,
+            login::login_item,
             quick::quick_hide,
             quick::quick_resize,
             quick::shortcut

@@ -535,3 +535,88 @@ async fn refused_changes_can_be_given_up() {
     assert_eq!(store.task(&id).unwrap().unwrap().fields.priority, None);
     assert_eq!(store.task(&new).unwrap(), None);
 }
+
+fn repeating(rule: &str, due: &str) -> Value {
+    json!({
+        "Nama Task": title("rutin"),
+        "Due Date": { "date": { "start": due, "end": null } },
+        "Recurrence": { "rich_text": [{ "text": { "content": rule } }] },
+    })
+}
+
+#[tokio::test]
+async fn completing_a_repeating_task_in_notion_creates_the_next_page_once() {
+    let world = World::new().await;
+    let (store, mut engine) = (world.store(), world.engine());
+    let done = |done: bool| json!({ "Done": { "checkbox": done } });
+    let page = world.notion(|n| {
+        // Finished before this database knew it: history, not a completion to react to.
+        let old = n.add(repeating("FREQ=WEEKLY", "2099-01-05"));
+        n.edit(&old, done(true));
+        n.add(repeating("FREQ=WEEKLY", "2099-01-05"))
+    });
+    engine.pull().await.unwrap();
+    assert_eq!(store.pending().unwrap(), 0);
+
+    // Reopening in Notion trashes nothing on our own initiative, and no second page follows.
+    for state in [true, true, false, true] {
+        world.notion(|n| n.edit(&page, done(state)));
+        engine.pull().await.unwrap();
+        engine.push().await.unwrap();
+        world.notion(|n| assert_eq!((n.pages.len(), n.count("POST /pages")), (3, 1)));
+    }
+    let next = store.next_of(&page).unwrap().unwrap();
+    assert_eq!(next.fields.due, Some(Due::new("2099-01-12", None)));
+}
+
+#[tokio::test]
+async fn a_restored_database_does_not_repeat_the_series() {
+    let world = World::new().await;
+    let page = world.notion(|n| n.add(repeating("FREQ=WEEKLY", "2099-01-05")));
+    world.engine().pull().await.unwrap();
+    let backup = world.path.with_extension("backup");
+    let conn = rusqlite::Connection::open(&world.path).unwrap();
+    conn.execute("VACUUM INTO ?1", [backup.to_str().unwrap()]).unwrap();
+    drop(conn);
+
+    let (mut store, mut engine) = (world.store(), world.engine());
+    store.edit(&page, Fields::complete).unwrap();
+    engine.push().await.unwrap();
+    drop((store, engine));
+
+    // The old copy still thinks the task is active, and learns about both pages in one pull.
+    std::fs::rename(&backup, &world.path).unwrap();
+    let (store, mut engine) = (world.store(), world.engine());
+    engine.pull().await.unwrap();
+    engine.push().await.unwrap();
+    assert_eq!(store.pending().unwrap(), 0);
+    world.notion(|n| assert_eq!((n.pages.len(), n.count("POST /pages")), (2, 1)));
+    assert_eq!(store.view(&View::Inbox, today()).unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn undoing_a_completion_trashes_only_the_next_page_and_it_can_come_back() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let mut fields = Fields::new("rutin");
+    fields.recurrence = "FREQ=DAILY".into();
+    fields.set_due(Some(Due::new("2099-01-05", None)));
+    let id = store.create(fields).unwrap();
+    let undo = store.edit(&id, Fields::complete).unwrap();
+    drain(&mut engine, &store).await;
+    let first = store.next_of(&id).unwrap().unwrap();
+    let pages =
+        || world.notion(|n| (n.pages.len(), n.pages.values().filter(|p| p["in_trash"] == true).count()));
+    assert_eq!(pages(), (2, 0));
+
+    store.apply(&[(id.clone(), undo)]).unwrap();
+    drain(&mut engine, &store).await;
+    assert_eq!(pages(), (2, 1));
+    assert_eq!(store.view(&View::Inbox, today()).unwrap().len(), 1);
+
+    store.edit(&id, Fields::complete).unwrap();
+    drain(&mut engine, &store).await;
+    let second = store.next_of(&id).unwrap().unwrap();
+    assert!(second.id != first.id && second.fields == first.fields);
+    assert_eq!(pages(), (3, 1));
+}

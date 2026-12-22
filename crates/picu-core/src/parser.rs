@@ -9,6 +9,8 @@ use std::ops::Range;
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, Weekday};
 use serde::Serialize;
 
+use crate::recurrence::{Freq, Rule, WORKDAYS};
+
 /// Names the parser may resolve `#` and `@` to.
 #[derive(Clone, Debug, Default)]
 pub struct Context {
@@ -37,7 +39,7 @@ pub struct Token {
     pub end: usize,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Parsed {
     pub title: String,
     pub date: Option<NaiveDate>,
@@ -45,8 +47,7 @@ pub struct Parsed {
     pub project: Option<String>,
     pub tags: Vec<String>,
     pub priority: Option<String>,
-    /// An RRULE without its `RRULE:` prefix.
-    pub recurrence: Option<String>,
+    pub recurrence: Option<Rule>,
     pub tokens: Vec<Token>,
 }
 
@@ -118,11 +119,7 @@ pub fn parse(input: &str, ignored: &[String], now: NaiveDateTime, context: &Cont
             Value::Tag(tag) if out.tags.contains(&tag) => {}
             Value::Tag(tag) => out.tags.push(tag),
             Value::Priority(priority) => out.priority = Some(priority),
-            Value::Recurrence(rule) => {
-                out.recurrence = Some(rule.to_string());
-                // An explicit date elsewhere in the text overrides this below.
-                out.date = out.date.or(Some(NaiveDate::MIN));
-            }
+            Value::Recurrence(rule) => out.recurrence = Some(rule),
         }
     }
     title.push_str(&input[at..]);
@@ -166,20 +163,18 @@ pub fn suggest(input: &str, caret: usize, context: &Context) -> Option<Suggestio
 fn finish_date(out: &mut Parsed, now: NaiveDateTime) {
     let passed_today = out.time.is_some_and(|t| t <= now.time());
     let first = now.date() + Days::new(u64::from(passed_today));
-    if out.date == Some(NaiveDate::MIN) {
-        let rule = out.recurrence.as_deref().unwrap_or_default();
-        out.date = first.iter_days().take(4 * 366).find(|d| starts_on(rule, *d));
-    } else if out.date.is_none() && out.time.is_some() {
-        out.date = Some(first);
+    if out.date.is_none() {
+        let start = out.recurrence.as_ref().map(|rule| rule.first(first));
+        out.date = start.or(out.time.is_some().then_some(first));
     }
 }
 
-fn starts_on(rule: &str, date: NaiveDate) -> bool {
-    rule.split(';').filter_map(|part| part.split_once('=')).all(|(key, value)| match key {
-        "BYDAY" => value.split(',').any(|day| day == code(date.weekday())),
-        "BYMONTHDAY" => value.parse() == Ok(date.day()),
-        _ => true,
-    })
+/// A repetition on its own, as typed in the edit form, or as an RRULE.
+pub fn repetition(text: &str) -> Option<Rule> {
+    let words = split(text);
+    let texts: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    let typed = recurrence(&texts).filter(|(count, _)| *count == texts.len()).map(|(_, rule)| rule);
+    typed.or_else(|| text.parse().ok())
 }
 
 fn split(input: &str) -> Vec<Word> {
@@ -512,37 +507,17 @@ fn english(word: &str, next: &str) -> Option<NaiveTime> {
 
 // ---- repetition ----------------------------------------------------------------------
 
-#[derive(Clone, Debug, PartialEq)]
-struct Rule {
-    every: &'static str,
-    interval: u32,
-    by: String,
-}
-
-impl std::fmt::Display for Rule {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "FREQ={}", self.every)?;
-        if self.interval > 1 {
-            write!(f, ";INTERVAL={}", self.interval)?;
-        }
-        f.write_str(&self.by)
-    }
-}
-
-const WORKDAYS: &str = ";BYDAY=MO,TU,WE,TH,FR";
-
 fn recurrence(w: &[&str]) -> Option<(usize, Rule)> {
     let get = |i: usize| w.get(i).copied().unwrap_or("");
     if !["tiap", "setiap", "every"].contains(&get(0)) {
         return None;
     }
-    let rule = |every, interval, by: &str| Rule { every, interval, by: by.into() };
     match (get(1), get(2)) {
-        ("hari", "kerja") => return Some((3, rule("WEEKLY", 1, WORKDAYS))),
-        ("weekday" | "weekdays", _) => return Some((2, rule("WEEKLY", 1, WORKDAYS))),
+        ("hari", "kerja") => return Some((3, Rule::on_days(WORKDAYS.to_vec()))),
+        ("weekday" | "weekdays", _) => return Some((2, Rule::on_days(WORKDAYS.to_vec()))),
         ("tanggal" | "tgl", day) => {
             let day: u32 = day.parse().ok().filter(|d| (1..=31).contains(d))?;
-            return Some((3, rule("MONTHLY", 1, &format!(";BYMONTHDAY={day}"))));
+            return Some((3, Rule::on_month_day(day)));
         }
         _ => {}
     }
@@ -550,22 +525,39 @@ fn recurrence(w: &[&str]) -> Option<(usize, Rule)> {
     let from = if get(1) == "hari" && weekday(get(2)).is_some() { 2 } else { 1 };
     let (count, days) = weekdays(&w[from..]);
     if count > 0 && !(from == 1 && count == 1 && get(1) == "minggu") {
-        return Some((from + count, rule("WEEKLY", 1, &format!(";BYDAY={}", days.join(",")))));
+        return Some((from + count, Rule::on_days(days)));
     }
     let interval = number(get(1));
     let unit = if interval.is_some() { get(2) } else { get(1) };
-    let every = match unit {
-        "hari" | "day" | "days" => "DAILY",
-        "minggu" | "week" | "weeks" => "WEEKLY",
-        "bulan" | "month" | "months" => "MONTHLY",
-        "tahun" | "year" | "years" => "YEARLY",
+    let freq = match unit {
+        "hari" | "day" | "days" => Freq::Daily,
+        "minggu" | "week" | "weeks" => Freq::Weekly,
+        "bulan" | "month" | "months" => Freq::Monthly,
+        "tahun" | "year" | "years" => Freq::Yearly,
         _ => return None,
     };
-    Some((2 + usize::from(interval.is_some()), rule(every, interval.unwrap_or(1), "")))
+    let mut rule = Rule::every(interval.unwrap_or(1), freq);
+    let mut count = 2 + usize::from(interval.is_some());
+    // "tiap 2 minggu senin dan jumat", "tiap 3 bulan tanggal 5"
+    if interval.is_some() {
+        let rest = w.get(count..).unwrap_or_default();
+        match (freq, weekdays(rest), rest) {
+            (Freq::Weekly, (n, days), _) if n > 0 => {
+                rule.days = Rule::on_days(days).days;
+                count += n;
+            }
+            (Freq::Monthly, _, ["tanggal" | "tgl", day, ..]) => {
+                rule.month_day = Some(day.parse().ok().filter(|d| (1..=31).contains(d))?);
+                count += 2;
+            }
+            _ => {}
+        }
+    }
+    Some((count, rule))
 }
 
-/// `senin`, `senin dan kamis`, `mon, wed and fri`, in calendar order.
-fn weekdays(w: &[&str]) -> (usize, Vec<&'static str>) {
+/// `senin`, `senin dan kamis`, `mon, wed and fri`, and how many words they took.
+fn weekdays(w: &[&str]) -> (usize, Vec<Weekday>) {
     let mut days = Vec::new();
     let mut count = 0;
     let mut i = 0;
@@ -578,13 +570,7 @@ fn weekdays(w: &[&str]) -> (usize, Vec<&'static str>) {
         }
         i += 1;
     }
-    days.sort_by_key(|d| d.num_days_from_monday());
-    days.dedup();
-    (count, days.into_iter().map(code).collect())
-}
-
-fn code(day: Weekday) -> &'static str {
-    ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][day.num_days_from_monday() as usize]
+    (count, days)
 }
 
 #[cfg(test)]
@@ -617,7 +603,12 @@ mod tests {
         rest.extend(p.project.as_ref().map(|id| id.replace("id:", "#")));
         rest.extend(p.tags.iter().map(|t| format!("@{t}")));
         rest.extend(p.priority.as_ref().map(|n| format!("!{n}")));
-        let parts = [p.title.clone(), when, rest.join(" "), p.recurrence.clone().unwrap_or_default()];
+        let parts = [
+            p.title.clone(),
+            when,
+            rest.join(" "),
+            p.recurrence.as_ref().map(Rule::to_string).unwrap_or_default(),
+        ];
         parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" | ")
     }
 
@@ -732,6 +723,11 @@ mod tests {
                 ("a tiap hari minggu", "a | 2026-12-27 | FREQ=WEEKLY;BYDAY=SU"),
                 ("a tiap kamis dan senin", "a | 2026-12-24 | FREQ=WEEKLY;BYDAY=MO,TH"),
                 ("a every mon, wed and fri", "a | 2026-12-23 | FREQ=WEEKLY;BYDAY=MO,WE,FR"),
+                ("a setiap 2 minggu senin", "a | 2026-12-28 | FREQ=WEEKLY;INTERVAL=2;BYDAY=MO"),
+                (
+                    "a tiap 3 bulan tanggal 5 jam 9",
+                    "a | 2027-01-05 09:00 | FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=5",
+                ),
                 ("a tiap bulan", "a | 2026-12-22 | FREQ=MONTHLY"),
                 ("a every year", "a | 2026-12-22 | FREQ=YEARLY"),
                 // The last of a kind counts
@@ -835,5 +831,28 @@ mod tests {
         assert_eq!(names("a #sens besok", 13), None);
         assert_eq!(names("", 0), None);
         assert_eq!(names("é", 9), None);
+    }
+
+    #[test]
+    fn described_rules_read_back_the_same() {
+        for rule in [
+            "FREQ=DAILY",
+            "FREQ=DAILY;INTERVAL=3",
+            "FREQ=WEEKLY",
+            "FREQ=WEEKLY;BYDAY=SU",
+            "FREQ=WEEKLY;BYDAY=MO,WE,SU",
+            "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+            "FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,FR",
+            "FREQ=MONTHLY;BYMONTHDAY=31",
+            "FREQ=MONTHLY;INTERVAL=3;BYMONTHDAY=5",
+            "FREQ=YEARLY",
+        ] {
+            let words = rule.parse::<Rule>().unwrap().describe();
+            assert_eq!(repetition(&words).map(|r| r.to_string()).as_deref(), Some(rule), "{words}");
+        }
+        assert_eq!(repetition("FREQ=DAILY"), Some(Rule::every(1, Freq::Daily)));
+        for bad in ["", "senin", "tiap", "tiap senin rapat", "besok tiap senin"] {
+            assert_eq!(repetition(bad), None, "{bad}");
+        }
     }
 }
