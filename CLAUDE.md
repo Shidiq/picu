@@ -58,6 +58,8 @@ Invariants to keep:
 - Archived pages (`is_archived`) are hidden from default queries. `archive_status: "all"` includes them.
 - Queries stop at 10,000 rows with `request_status.type = "incomplete"`. Never infer deletions from that.
 - A trashed page is still readable by ID, with `in_trash: true`.
+- Seen once (2026-12-22): trashing answered 200 and the page left query results, yet a direct read still showed it live.
+  Quit Picu before `dev/kill_test.sh`, or it pulls the test tasks while they exist.
 - No idempotency header is documented, so `Client ID` stays the duplicate protection.
 
 ## Keychain and signing (tested 2026-12-22 in a throwaway keychain)
