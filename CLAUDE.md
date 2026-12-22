@@ -102,5 +102,6 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 - Re-run the API proof: `python3 dev/notion_probe.py prove`. `check` and `prove` now stop on purpose, because the
   connection can see production
 
-Test database IDs are in `dev/test-ids.json` (not committed), production IDs in `dev/production-ids.json`.
+Test database IDs are in `dev/test-ids.json` and production IDs in `dev/production-ids.json`
+(`{"projects": "…", "tasks": "…"}`). Neither is committed: the repository is public.
 The app reads its IDs from `~/Library/Application Support/id.picu.desktop/config.json`, next to `picu.db`.

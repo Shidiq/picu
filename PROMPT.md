@@ -37,8 +37,8 @@ Periksa versi stabil terbaru setiap dependency di dokumentasi resminya, lalu kun
 
 | Nama | Data source ID |
 | :--- | :--- |
-| Task Tracker | `00000000-0000-0000-0000-000000000001` |
-| Project Tracker | `00000000-0000-0000-0000-000000000002` |
+| Task Tracker | di `dev/production-ids.json` |
+| Project Tracker | di `dev/production-ids.json` |
 
 **Task Tracker**
 

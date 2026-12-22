@@ -24,10 +24,7 @@ API = "https://api.notion.com/v1"
 VERSION = "2026-12-01"
 KEYCHAIN = ["-s", "picu-notion", "-a", "notion"]
 IDS_FILE = Path(__file__).with_name("test-ids.json")
-PRODUCTION = {
-    "Task Tracker": "00000000-0000-0000-0000-000000000001",
-    "Project Tracker": "00000000-0000-0000-0000-000000000002",
-}
+PRODUCTION_FILE = Path(__file__).with_name("production-ids.json")
 TASK_PROPS = ["Nama Task", "Status", "Done", "Due Date", "Prioritas", "Project",
               "Tags", "Catatan", "Client ID", "Recurrence"]
 
@@ -108,7 +105,10 @@ def status(**groups):
 def check():
     api("GET", "users/me")
     print("ok    token accepted")
-    for name, ds in PRODUCTION.items():
+    if not PRODUCTION_FILE.exists():
+        sys.exit(f"STOP  {PRODUCTION_FILE.name} is missing, so nothing proves that production is invisible.")
+    production = json.loads(PRODUCTION_FILE.read_text())
+    for name, ds in (("Task Tracker", production["tasks"]), ("Project Tracker", production["projects"])):
         try:
             api("GET", f"data_sources/{ds}")
         except ApiError as err:

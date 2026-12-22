@@ -7,5 +7,6 @@ dist/
 *.db-shm
 *.db-wal
 dev/test-ids.json
+dev/production-ids.json
 dev/*.lock
 src-tauri/gen/
