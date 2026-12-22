@@ -9,6 +9,8 @@
     today,
     projects,
     priorities,
+    dated,
+    within,
     ontoggle,
     onselect,
     onedit,
@@ -18,14 +20,19 @@
     today: string
     projects: Map<string, Project>
     priorities: string[]
+    /** The heading above already says the date. */
+    dated: boolean
+    /** The project whose list this is, which needs no repeating. */
+    within: string | null
     ontoggle: () => void
     onselect: () => void
     onedit: () => void
   } = $props()
 
   const rank = $derived(task.priority ? priorities.indexOf(task.priority) : -1)
-  const names = $derived(task.projects.map((id) => projects.get(id)?.name ?? 'Proyek tidak terbaca').join(', '))
-  const due = $derived(task.date && [label(task.date, today), task.time].filter(Boolean).join(' '))
+  const names = $derived(task.projects.filter((id) => id !== within).map((id) => projects.get(id)?.name ?? 'Proyek tidak terbaca').join(', '))
+  const parent = $derived(task.nested ? null : task.parent_title)
+  const due = $derived(task.date && [!dated && label(task.date, today), task.time].filter(Boolean).join(' '))
   const overdue = $derived(!task.complete && task.date !== null && task.date < today)
 </script>
 
@@ -33,7 +40,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <li
   data-id={task.id}
-  class={{ current, complete: task.complete }}
+  class={{ current, complete: task.complete, nested: task.nested }}
   tabindex={current ? 0 : -1}
   aria-current={current}
   onclick={onselect}
@@ -48,39 +55,36 @@
     tabindex="-1"
     onclick={(event) => (event.stopPropagation(), ontoggle())}
   >
-    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 8.3l2.4 2.4 4.6-5" /></svg>
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 7.6l3.4 3.6L17.6-.8" /></svg>
   </button>
-  <span class="title">{task.title || 'Tanpa judul'}</span>
+  <span class="text">
+    <span class="title">{task.title || 'Tanpa judul'}</span>
+    {#if parent || names}
+      <span class="place">
+        {#if parent}<span title="Bagian dari {parent}">↳ {parent}</span>{/if}
+        {#if names}<span>{names}</span>{/if}
+      </span>
+    {/if}
+  </span>
+  {#if task.steps[1]}
+    <span class="due" title="Sub task selesai" aria-label="{task.steps[0]} dari {task.steps[1]} sub task selesai">{task.steps[0]}/{task.steps[1]}</span>
+  {/if}
   {#if task.repeats && !task.complete}<span class="due repeats"><Icon name="repeat" size={12} />{task.repeats}</span>{/if}
   {#if due}<span class={['due', { overdue }]}>{due}</span>{/if}
-  {#if names}<span class="project">{names}</span>{/if}
 </li>
 
 <style>
   li {
     display: flex;
     align-items: center;
-    position: relative;
-    gap: 10px;
-    height: 34px;
-    padding: 0 12px 0 10px;
+    gap: 12px;
+    min-height: 32px;
+    padding: 4px 8px;
     border-radius: 8px;
   }
 
-  /* Lines up with the titles, and makes way for the selection. */
-  li:not(:last-child)::after {
-    content: '';
-    position: absolute;
-    right: 12px;
-    bottom: 0;
-    left: 37px;
-    height: 1px;
-    background: var(--line);
-  }
-
-  .current::after,
-  li:has(+ :global(.current))::after {
-    visibility: hidden;
+  .nested {
+    padding-left: 36px;
   }
 
   li:hover {
@@ -95,50 +99,52 @@
   .check {
     position: relative;
     flex: none;
-    width: 17px;
-    height: 17px;
+    width: 16px;
+    height: 16px;
     color: var(--muted);
     border: 1.5px solid currentColor;
-    border-radius: 50%;
-    transition: transform 120ms ease-out;
+    border-radius: 4px;
+    transition: transform 120ms var(--ease);
   }
 
   /* The whole height of the row, up to the title, hits the checkbox. */
   .check::before {
     content: '';
     position: absolute;
-    inset: -10px;
+    inset: -8px;
   }
 
   .check:active {
-    transform: scale(0.86);
+    transform: scale(0.9);
     transition-duration: 0s;
+  }
+
+  /* The app's mark: the check leaves its box. */
+  .check svg {
+    display: block;
+    overflow: visible;
   }
 
   .check path {
     fill: none;
     stroke: currentColor;
-    stroke-width: 1.8;
+    stroke-width: 2.4;
     stroke-linecap: round;
     stroke-linejoin: round;
     opacity: 0;
   }
 
-  .check:hover path,
-  .complete .check path {
-    opacity: 1;
+  .check:hover path {
+    opacity: 0.5;
   }
 
   .complete .check {
-    background: currentColor;
+    color: var(--accent);
+    background: none;
   }
 
   .complete .check path {
-    stroke: var(--bg);
-  }
-
-  .check svg {
-    display: block;
+    opacity: 1;
   }
 
   .rank0,
@@ -160,9 +166,14 @@
     color: var(--low);
   }
 
-  .title {
+  .text {
     flex: 1;
     min-width: 0;
+  }
+
+  .title,
+  .place {
+    display: block;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -170,14 +181,21 @@
 
   .complete .title {
     color: var(--muted);
-    text-decoration: line-through;
   }
 
-  .due,
-  .project {
-    flex: none;
+  .place,
+  .due {
     color: var(--muted);
     font-size: 12px;
+    line-height: 16px;
+  }
+
+  .place > span + span {
+    margin-left: 8px;
+  }
+
+  .due {
+    flex: none;
     font-variant-numeric: tabular-nums;
   }
 
@@ -189,12 +207,5 @@
 
   .overdue {
     color: var(--high);
-  }
-
-  .project {
-    max-width: 24ch;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 </style>

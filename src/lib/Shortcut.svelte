@@ -37,12 +37,13 @@
 
 <style>
   dialog {
-    padding: 16px 18px;
+    padding: 16px;
   }
 
   h2 {
-    margin: 0 0 6px;
+    margin: 0 0 8px;
     font-size: 15px;
+    font-weight: 600;
   }
 
   p {

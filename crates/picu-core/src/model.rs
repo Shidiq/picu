@@ -20,6 +20,8 @@ pub struct Fields {
     pub tags: Vec<String>,
     pub note: String,
     pub recurrence: String,
+    /// The task this one is a step of: its page ID, or its local ID until that page exists.
+    pub parent: Option<String>,
 }
 
 impl Fields {
@@ -155,6 +157,13 @@ pub struct Task {
     /// Unix milliseconds.
     pub completed_at: Option<i64>,
     pub created_at: i64,
+}
+
+impl Task {
+    /// Whether `parent`, as stored in [`Fields`], means this task.
+    pub fn is(&self, parent: &str) -> bool {
+        self.id == parent || self.page_id.as_deref() == Some(parent)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -5,8 +5,8 @@
                                                   database, read the same rows independently, compare
   python3 dev/production.py backup [ids.json]     save the schema and every row of both databases as JSON
   python3 dev/production.py add-properties [ids.json]
-                                                  add the empty text properties Client ID and Recurrence to
-                                                  the tasks, after checking today's backup against Notion
+                                                  add the empty properties Picu needs and Notion lacks (NEW)
+                                                  to the tasks, after checking today's backup against Notion
 
 Prints counts and field names only, never the content of a task.
 """
@@ -26,7 +26,7 @@ import notion_probe as notion
 
 ROOT = Path(__file__).resolve().parent.parent
 BACKUPS = Path.home() / "Library/Application Support/id.picu.desktop/backup"
-NEW = ("Client ID", "Recurrence")
+NEW = {"Client ID": "rich_text", "Recurrence": "rich_text", "Parent task": "relation"}
 FIELDS = {"title": ("Nama Task", "title"), "status": ("Status", "status"), "done": ("Done", "checkbox"),
           "due": ("Due Date", "date"), "priority": ("Prioritas", "select"), "projects": ("Project", "relation"),
           "tags": ("Tags", "multi_select"), "note": ("Catatan", "rich_text")}
@@ -68,9 +68,9 @@ def relation(page, prop):
             return items
 
 
-def content(shot):
+def content(shot, new):
     """What must stay the same: every property except the new ones, by row."""
-    keep = lambda props: {k: v for k, v in props.items() if k not in NEW}
+    keep = lambda props: {k: v for k, v in props.items() if k not in new}
     return (keep(shot["data_source"]["properties"]),
             {r["id"]: (r["last_edited_time"], keep(r["properties"])) for r in shot["rows"]})
 
@@ -94,20 +94,22 @@ def add_properties(ids_file):
     if not saved:
         sys.exit("STOP  no backup from today, run `backup` first")
     before = snapshot(tasks)
-    if any(name in before["data_source"]["properties"] for name in NEW):
-        sys.exit("STOP  a property with one of these names already exists")
-    if content(before) != content(json.loads(saved[-1].read_text())):
+    new = {name: kind for name, kind in NEW.items() if name not in before["data_source"]["properties"]}
+    if not new:
+        sys.exit("STOP  every property already exists")
+    if content(before, new) != content(json.loads(saved[-1].read_text()), new):
         sys.exit("STOP  Notion changed since the backup, run `backup` again")
-    notion.api("PATCH", f"data_sources/{tasks}", {"properties": {name: {"rich_text": {}} for name in NEW}})
+    config = {"rich_text": {}, "relation": {"data_source_id": tasks, "single_property": {}}}
+    notion.api("PATCH", f"data_sources/{tasks}", {"properties": {n: {k: config[k]} for n, k in new.items()}})
     time.sleep(3)
     after = snapshot(tasks)
-    types = {name: after["data_source"]["properties"].get(name, {}).get("type") for name in NEW}
+    types = {name: after["data_source"]["properties"].get(name, {}).get("type") for name in new}
     print(f"new properties  {types}")
-    filled = sum(bool(r["properties"][name]["rich_text"]) for r in after["rows"] for name in NEW)
-    same = content(after) == content(before)
+    filled = sum(bool(r["properties"][name][kind]) for r in after["rows"] for name, kind in new.items())
+    same = content(after, new) == content(before, new)
     print(f"rows {len(before['rows'])} before, {len(after['rows'])} after; everything else unchanged: {same}; "
           f"new cells with a value: {filled}")
-    sys.exit(not (same and set(types.values()) == {"rich_text"} and filled == 0))
+    sys.exit(not (same and types == new and filled == 0))
 
 
 def instant(value):

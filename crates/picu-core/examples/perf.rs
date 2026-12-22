@@ -58,7 +58,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.run(parse).unwrap();
     });
     report("quick add", 200, || {
-        app.run(Command::Add { text: text.clone(), ignored: Vec::new(), view: View::Inbox }).unwrap();
+        app.run(Command::Add { text: text.clone(), ignored: Vec::new(), view: View::Inbox, parent: None })
+            .unwrap();
         app.agenda().unwrap();
     });
     std::fs::remove_dir_all(dir)?;

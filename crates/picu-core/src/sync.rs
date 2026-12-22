@@ -13,7 +13,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::model::{Patch, Schema};
-use crate::notion::{ApiError, Client, RemotePage, jitter, unknown_options};
+use crate::notion::{ApiError, Client, PARENT, RemotePage, jitter, unknown_options};
 use crate::store::{Entry, Op, Store, StoreError, now_ms};
 
 #[derive(Debug, thiserror::Error)]
@@ -190,6 +190,9 @@ impl Engine {
             self.store.unsend(entry.seq)?;
         }
         self.check_options(&self.store.patch(entry.seq)?).await?;
+        if !self.settle_parent(entry, &schema).await? {
+            return Ok(());
+        }
         let Some(patch) = self.store.mark_sent(entry.seq)? else { return Ok(()) };
         let page = match self.api.create(&entry.task_id, &patch).await {
             Ok(page) => page,
@@ -215,6 +218,10 @@ impl Engine {
         }
         self.store.absorb(&entry.task_id, &page)?;
         self.check_options(&self.store.patch(entry.seq)?).await?;
+        let schema = self.cached_schema().await?;
+        if !self.settle_parent(entry, &schema).await? {
+            return Ok(());
+        }
         let Some(patch) = self.store.mark_sent(entry.seq)? else { return Ok(()) };
         let current = page.fields.to_patch();
         if patch.iter().all(|(field, value)| current.get(field) == Some(value)) {
@@ -224,6 +231,32 @@ impl Engine {
             Ok(page) => Ok(self.store.finish(entry, &page)?),
             Err(error) => Err(self.after_failed_write(entry, error)?),
         }
+    }
+
+    /// Makes a queued parent something Notion accepts: the ID of a page that exists, or no change at all,
+    /// because the task matters more than the link. `false` means the entry cannot be sent yet.
+    async fn settle_parent(&mut self, entry: &Entry, schema: &Schema) -> Result<bool> {
+        let Some(queued) = self.store.patch(entry.seq)?.remove("parent") else { return Ok(true) };
+        let page_id = match queued.as_str() {
+            _ if !schema.has(PARENT) => None,
+            None => return Ok(true),
+            Some(wanted) => {
+                let known = self.store.parent(wanted)?;
+                if known.as_ref().is_some_and(|task| task.page_id.is_none()) {
+                    // The parent has to exist in Notion first.
+                    self.postpone(entry)?;
+                    return Ok(false);
+                }
+                let id = known.and_then(|task| task.page_id).unwrap_or_else(|| wanted.to_owned());
+                match self.api.page(&id).await {
+                    Ok(page) => page.gone.is_none().then_some(page.id),
+                    Err(ApiError::NotFound) => None,
+                    Err(error) => return Err(error.into()),
+                }
+            }
+        };
+        // Not if the user chose another parent in the meantime: then the next round looks again.
+        Ok(self.store.settle_parent(entry, &queued, page_id)?)
     }
 
     /// Unless the outcome is unknown, the write did not happen and may be edited again.

@@ -75,6 +75,8 @@ pub enum StoreError {
     EmptyTitle,
     #[error("Pengulangan tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5")]
     UnknownRepetition,
+    #[error("Sub task hanya bisa satu tingkat")]
+    TooDeep,
     #[error("Task tidak ditemukan")]
     NoSuchTask,
     #[error("Hanya task yang dibuat di aplikasi ini yang bisa dibatalkan")]
@@ -211,6 +213,48 @@ impl Store {
         self.write(|tx| ids.iter().map(|id| edit(tx, id, &change)).collect())
     }
 
+    /// Like [`Store::edit`], for a task with subtasks: active ones are closed and moved along with it.
+    /// Returns the undo patch of every task involved, `id` first.
+    pub fn edit_family(
+        &mut self,
+        id: &str,
+        change: impl FnOnce(&mut Fields),
+    ) -> Result<Vec<(String, Patch)>> {
+        self.write(|tx| {
+            let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
+            let before = fields_of(tx, id)?;
+            let mut undo = vec![(id.to_owned(), edit(tx, id, change)?)];
+            let after = fields_of(tx, id)?;
+            let closed = !schema.is_complete(&before) && schema.is_complete(&after);
+            let moved = before.projects != after.projects;
+            if !closed && !moved {
+                return Ok(undo);
+            }
+            let mut stmt = tx.prepare(
+                "SELECT t.id, t.fields FROM tasks t JOIN tasks p ON p.id = ?1
+                 WHERE t.hidden IS NULL AND t.id <> p.id
+                   AND json_extract(t.fields, '$.parent') IN (p.id, p.page_id)",
+            )?;
+            let steps: Vec<(String, String)> =
+                stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+            for (step, fields) in steps {
+                if schema.is_complete(&serde_json::from_str(&fields)?) {
+                    continue;
+                }
+                let patch = edit(tx, &step, |f| {
+                    if closed {
+                        (f.status, f.done) = (after.status.clone(), after.done);
+                    }
+                    if moved {
+                        f.projects = after.projects.clone();
+                    }
+                })?;
+                undo.push((step, patch));
+            }
+            Ok(undo)
+        })
+    }
+
     /// Applies undo patches, all or none.
     pub fn apply(&mut self, patches: &[(String, Patch)]) -> Result<()> {
         self.write(|tx| {
@@ -266,6 +310,24 @@ impl Store {
         let schema = self.schema()?;
         let row = self.conn.query_row(&format!("{SELECT_TASK} WHERE id = ?1"), [id], read_row).optional()?;
         row.map(|r| r.into_task(&schema)).transpose()
+    }
+
+    /// The visible task that a `parent` field means.
+    pub fn parent(&self, parent: &str) -> Result<Option<Task>> {
+        let sql = format!("{SELECT_TASK} WHERE (id = ?1 OR page_id = ?1) AND hidden IS NULL");
+        let row = self.conn.query_row(&sql, [parent], read_row).optional()?;
+        row.map(|r| r.into_task(&self.schema()?)).transpose()
+    }
+
+    /// Every visible task that is a step of another one, completed ones included, oldest first.
+    pub fn subtasks(&self) -> Result<Vec<Task>> {
+        let schema = self.schema()?;
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "{SELECT_TASK} WHERE hidden IS NULL AND json_extract(fields, '$.parent') IS NOT NULL
+             ORDER BY created_at, id"
+        ))?;
+        let rows = stmt.query_map([], read_row)?;
+        rows.map(|row| row?.into_task(&schema)).collect()
     }
 
     /// The task that took over when a repeating task was completed.
@@ -459,6 +521,30 @@ impl Store {
             )
             .optional()?;
         Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+    }
+
+    /// Replaces the queued parent `from`, or drops it from the entry. `false` if it is no longer queued.
+    pub(crate) fn settle_parent(&mut self, entry: &Entry, from: &Value, to: Option<String>) -> Result<bool> {
+        self.write(|tx| {
+            let json: Option<String> = tx
+                .query_row("SELECT patch FROM outbox WHERE seq = ?1", [entry.seq], |r| r.get(0))
+                .optional()?;
+            let Some(json) = json else { return Ok(false) };
+            let mut patch: Patch = serde_json::from_str(&json)?;
+            if patch.get("parent") != Some(from) {
+                return Ok(false);
+            }
+            match to {
+                Some(id) => patch.insert("parent".into(), id.into()),
+                None => patch.remove("parent"),
+            };
+            tx.execute(
+                "UPDATE outbox SET patch = ?2 WHERE seq = ?1",
+                params![entry.seq, serde_json::to_string(&patch)?],
+            )?;
+            rebase(tx, &entry.task_id, now_ms())?;
+            Ok(true)
+        })
     }
 
     /// Notion definitely did not apply the request: make the entry editable again and
@@ -785,11 +871,11 @@ fn withdraw_next(tx: &Transaction, id: &str, before: &Fields) -> Result<()> {
     tx.execute("UPDATE tasks SET next_id = NULL WHERE id = ?1", [id])?;
     let Some((next, fields)) = next else { return Ok(()) };
     let fields: Fields = serde_json::from_str(&fields)?;
-    let untouched = fields
-        .due
-        .as_ref()
-        .and_then(|d| d.local())
-        .is_some_and(|(date, _)| before.repeated(date, fields.recurrence.clone()) == fields);
+    let untouched = fields.due.as_ref().and_then(|d| d.local()).is_some_and(|(date, _)| {
+        // The same parent may be written as a local ID in one and as a page ID in the other.
+        let parent = fields.parent.clone();
+        Fields { parent, ..before.repeated(date, fields.recurrence.clone()) } == fields
+    });
     if untouched { discard(tx, &next) } else { Ok(()) }
 }
 

@@ -60,14 +60,21 @@
       berikutnya dengan tanggal setelah hari ini. Kosongkan "Berulang" untuk berhenti.
     </p>
 
-    <h2>4. Menambah langsung di Notion</h2>
+    <h2>4. Sub task</h2>
+    <p>
+      Buka task dengan <kbd>E</kbd>, tulis di kolom "Sub task", lalu Enter. Task yang sudah ada bisa dipindahkan ke bawah
+      task lain lewat "Task induk". Menyelesaikan induknya ikut menyelesaikan sub
+      task yang masih aktif.
+    </p>
+
+    <h2>5. Menambah langsung di Notion</h2>
     <p>
       Cukup isi Nama Task. Biarkan Client ID kosong, dan jangan hapus kolomnya. Untuk task berulang, isi "Berulang" dari Picu,
       karena kolom Recurrence memakai format khusus.
     </p>
     <p>Task dari Notion muncul paling lama 1 menit saat jendela Picu terlihat, atau 5 menit di latar belakang.</p>
 
-    <h2>5. Offline dan sinkronisasi</h2>
+    <h2>6. Offline dan sinkronisasi</h2>
     <p>
       Semua perubahan tersimpan di Mac ini dulu, lalu dikirim ke Notion. Tanpa internet pun Picu tetap bisa dipakai. Statusnya
       ada di kiri bawah: klik untuk melihat alasan kalau ada yang gagal.
@@ -87,7 +94,7 @@
 
   .body {
     max-height: calc(100vh - 190px);
-    padding: 16px 18px 4px;
+    padding: 16px 16px 4px;
     overflow-y: auto;
   }
 
@@ -96,8 +103,9 @@
   }
 
   h2 {
-    margin: 18px 0 4px;
+    margin: 20px 0 4px;
     font-size: 15px;
+    font-weight: 600;
   }
 
   h2:first-child {
@@ -106,13 +114,12 @@
 
   p {
     margin: 0 0 8px;
-    line-height: 1.5;
   }
 
   .example {
-    padding: 8px 10px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
+    padding: 8px 12px;
+    background: var(--fill);
+    border-radius: 8px;
     font-size: 15px;
   }
 
@@ -139,7 +146,7 @@
 
   dd {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
   }
 
@@ -152,11 +159,11 @@
 
   kbd {
     color: inherit;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .more {
-    margin-top: 18px;
+    margin-top: 20px;
   }
 
   footer {

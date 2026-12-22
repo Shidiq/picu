@@ -71,7 +71,7 @@
   {/each}
 </ul>
 {#if !options.length}
-  <p>Belum ada tag di Notion.</p>
+  <p>Belum ada tag di Notion</p>
 {:else if wanted && !shown.length}
   <p role="status">Tidak ada tag lain yang cocok dengan “{query.trim()}”. Tag baru dibuat di Notion.</p>
 {/if}
@@ -86,8 +86,8 @@
 
   .field {
     padding: 4px;
-    background: var(--bg);
-    border: 1px solid var(--line);
+    background: var(--fill);
+    border: 1px solid transparent;
     border-radius: 8px;
   }
 
@@ -100,7 +100,9 @@
     flex: 1;
     width: auto;
     min-width: 110px;
-    padding: 2px 4px;
+    min-height: 0;
+    padding: 1px 4px;
+    background: none;
     border: 0;
     outline: none;
   }
@@ -123,7 +125,7 @@
   }
 
   ul {
-    margin: 6px 0 0;
+    margin: 8px 0 0;
     padding: 0;
     list-style: none;
   }
@@ -142,7 +144,7 @@
   }
 
   p {
-    margin: 6px 0 0;
+    margin: 8px 0 0;
     color: var(--muted);
     font-size: 12px;
   }

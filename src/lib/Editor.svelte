@@ -1,18 +1,29 @@
 <script lang="ts">
-  import { call, type Command, type Parsed, type Task } from './backend.ts'
+  import { call, type Choice, type Command, type Parsed, type Project, type Task } from './backend.ts'
+  import Finder from './Finder.svelte'
+  import Subtasks from './Subtasks.svelte'
   import TagInput from './TagInput.svelte'
 
   let {
     task,
     statuses,
+    priorities,
+    projects,
+    subtasks,
     tags,
     onsave,
+    onchange,
     onclose,
   }: {
     task: Task
     statuses: string[]
+    priorities: string[]
+    projects: Map<string, Project>
+    subtasks: boolean
     tags: string[]
     onsave: (command: Command) => void
+    /** Subtasks are saved right away, without the rest of the form. */
+    onchange: () => void
     onclose: () => void
   } = $props()
 
@@ -22,6 +33,7 @@
   let title = $state(original.title)
   let note = $state(original.note)
   let status = $state(original.status ?? '')
+  let priority = $state(original.priority ?? '')
   let date = $state(original.date ?? '')
   let time = $state(original.time ?? '')
   let repeat = $state(original.repeats)
@@ -30,6 +42,15 @@
   // svelte-ignore state_referenced_locally
   let checked = repeat
   let chosen = $state([...original.tags])
+  let project = $state.raw(inProjects(original.projects))
+  /** The parent as the form opened, unless it is gone. */
+  const above: Choice | null =
+    original.parent && original.parent_title !== null
+      ? { id: original.parent, name: original.parent_title, hint: '', projects: [] }
+      : null
+  let parent = $state.raw(above)
+  let count = $state(original.steps[1])
+  let steps = $state<Subtasks>()
   let dialog: HTMLDialogElement
   let form: HTMLFormElement
   let dateField: HTMLInputElement
@@ -41,6 +62,12 @@
   ]
 
   $effect(() => dialog.showModal())
+
+  /** Notion allows several projects. The field shows them all and replaces them with one. */
+  function inProjects(ids: string[]): Choice | null {
+    const names = ids.map((id) => projects.get(id)?.name ?? 'Proyek tidak terbaca')
+    return ids.length ? { id: ids.join(), name: names.join(', '), hint: '', projects: ids } : null
+  }
 
   async function checkRepeat() {
     const text = repeat
@@ -66,6 +93,8 @@
     // Enter came before the last check returned.
     if (checked !== repeat) return void checkRepeat().then(() => checked === repeat && save())
     if (!title.trim() || !repeatOk) return
+    // A subtask that was typed but not added yet belongs to what is being saved.
+    if (steps?.typed()) return void steps.add().then((added) => added && save())
     const same = chosen.length === original.tags.length && chosen.every((t) => original.tags.includes(t))
     const at = date ? time : ''
     const sameDue = date === (original.date ?? '') && at === (original.time ?? '')
@@ -75,7 +104,10 @@
       title: title === original.title ? undefined : title,
       note: note === original.note ? undefined : note,
       status: status === (original.status ?? '') ? undefined : status,
+      priority: priority === (original.priority ?? '') ? undefined : priority,
       tags: same ? undefined : $state.snapshot(chosen),
+      projects: project?.id === inProjects(original.projects)?.id ? undefined : (project?.projects ?? []),
+      parent: parent?.id === above?.id ? undefined : (parent?.id ?? ''),
       due: sameDue ? undefined : { date: date || null, time: at || null },
       repeat: repeat === original.repeats ? undefined : repeat,
     })
@@ -94,31 +126,59 @@
 
 <dialog bind:this={dialog} tabindex="-1" {onclose} {onkeydown} aria-label="Edit task">
   <form bind:this={form} onsubmit={save}>
-    <label>Judul <input type="text" bind:value={title} required autocomplete="off" /></label>
-    <label>Catatan <textarea rows="3" bind:value={note}></textarea></label>
-    <label>
+    <input class="title" type="text" aria-label="Judul" placeholder="Judul" bind:value={title} required autocomplete="off" />
+    <textarea class="note" rows="2" aria-label="Catatan" placeholder="Catatan" bind:value={note}></textarea>
+    <Finder
+      label="Proyek atau area"
+      placeholder="Inbox"
+      bind:value={project}
+      find={(query) => call<Choice[]>({ cmd: 'find_project', query })}
+    />
+    <!-- Subtasks go one level deep. -->
+    {#if subtasks && !count}
+      <Finder
+        label="Task induk"
+        placeholder="Cari task"
+        bind:value={parent}
+        find={(query) => call<Choice[]>({ cmd: 'find_parent', id: original.id, query })}
+        onpick={(choice) => (project = inProjects(choice.projects))}
+      />
+    {/if}
+    {#if subtasks && !above && !parent}
+      <Subtasks bind:this={steps} bind:count parent={original.id} {onchange} />
+    {/if}
+    <label class="row">
       Status
       <select bind:value={status}>
         {#each withCurrent(statuses, [original.status ?? '']) as option (option)}<option>{option}</option>{/each}
       </select>
     </label>
-    <fieldset class="due">
-      <legend>Tenggat</legend>
-      <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
-      <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
-      <button type="button" class="button" aria-label="Hapus tenggat" onclick={clearDue}>Hapus</button>
-    </fieldset>
-    <label>
+    <label class="row">
+      Prioritas
+      <select bind:value={priority}>
+        <option value="">Tanpa prioritas</option>
+        {#each withCurrent(priorities, [original.priority ?? '']) as option (option)}<option>{option}</option>{/each}
+      </select>
+    </label>
+    <div class="row" role="group" aria-labelledby="due-label">
+      <span id="due-label">Tenggat</span>
+      <div class="due">
+        <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
+        <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
+        <button type="button" class="button" aria-label="Hapus tenggat" onclick={clearDue}>Hapus</button>
+      </div>
+    </div>
+    <label class="row">
       Berulang
       <input type="text" bind:value={repeat} placeholder="tiap senin, setiap 2 minggu, tiap tanggal 5" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
       {#if !repeatOk}
         <span id="repeat-error" class="error">Tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5.</span>
       {/if}
     </label>
-    <fieldset>
-      <legend>Tags</legend>
-      <TagInput options={withCurrent(tags, original.tags)} bind:chosen />
-    </fieldset>
+    <div class="row top" role="group" aria-labelledby="tags-label">
+      <span id="tags-label">Tags</span>
+      <div><TagInput options={withCurrent(tags, original.tags)} bind:chosen /></div>
+    </div>
     <footer>
       <button type="button" class="button" onclick={onclose}>Batal</button>
       <button type="submit" class="button primary">Simpan</button>
@@ -127,32 +187,56 @@
 </dialog>
 
 <style>
+  dialog {
+    width: min(520px, calc(100vw - 32px));
+    max-height: calc(100vh - 64px);
+    margin-top: 32px;
+  }
+
   form {
+    --label: 120px;
     display: grid;
-    gap: 12px;
+    gap: 8px;
     padding: 16px;
   }
 
-  label {
+  /* Written on the card itself, like on paper. The caret shows the focus. */
+  .title,
+  .note {
+    padding-inline: 0;
+    background: none;
+    border: 0;
+    border-radius: 0;
+    outline: none;
+  }
+
+  .title {
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 24px;
+  }
+
+  .note {
+    margin-bottom: 4px;
+  }
+
+  .row {
     display: grid;
-    gap: 4px;
+    grid-template-columns: var(--label) minmax(0, 1fr);
+    align-items: center;
     color: var(--muted);
   }
 
-  label > :global(*) {
+  .row > :global(:not(span)) {
     color: var(--text);
   }
 
-  fieldset {
-    min-width: 0;
-    margin: 0;
-    padding: 0;
-    border: 0;
+  .top {
+    align-items: start;
   }
 
-  legend {
-    padding: 0 0 4px;
-    color: var(--muted);
+  .top > span {
+    line-height: 32px;
   }
 
   .due {
@@ -165,14 +249,23 @@
     opacity: 0.5;
   }
 
-  label > .error {
+  .error {
+    grid-column: 2;
+    margin-top: 4px;
     color: var(--high);
     font-size: 12px;
+    line-height: 16px;
   }
 
+  /* Stays in reach when subtasks make the form taller than the window. */
   footer {
+    position: sticky;
+    bottom: 0;
     display: flex;
     justify-content: flex-end;
     gap: 8px;
+    margin: 0 -16px -16px;
+    padding: 12px 16px 16px;
+    background: var(--sheet);
   }
 </style>

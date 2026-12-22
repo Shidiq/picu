@@ -53,6 +53,11 @@ Invariants to keep:
   reopening in Notion trashes nothing.
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
 - `src/lib/Composer.svelte` is the only task input. Quick Add (`#quick`) and the main window share it.
+- A subtask is a normal task whose `parent` field (Notion: the relation `Parent task`; in production
+  it belongs to Notion's own sub-items feature, with `Sub-task` as its other side, which Picu ignores) names another one: by page ID,
+  or by local ID until that page exists. Its entry waits for the parent's page, and drops the link if that page is gone
+  (`Engine::settle_parent`).
+  Closing or moving a parent here takes its active subtasks along in the same transaction (`Store::edit_family`).
 - Offsets between the parser and the UI are UTF-16.
 - No CSS animation may start from invisible: WebKit freezes it while the window is covered.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
@@ -93,6 +98,7 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 - Try the core: `cargo run -p picu-cli` prints the usage
 - Compare production with Picu, read-only: `python3 dev/production.py compare`. Back it up: `… backup`. `picu-cli` writes to the test databases
   only: with any other `PICU_IDS` file, `Config::read_only` refuses everything except reads and queries.
+- Add the Notion properties Picu needs, after a backup: `python3 dev/production.py add-properties` (changes the schema: ask first)
 - Force quit test on the test database: `dev/kill_test.sh 100`
 - Local latency: `cargo run --release --example perf`
 

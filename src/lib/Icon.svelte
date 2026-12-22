@@ -4,7 +4,8 @@
   const CLOUD = 'M4.9 12.6a2.9 2.9 0 0 1-.4-5.8 3.8 3.8 0 0 1 7.3.7 2.6 2.6 0 0 1-.3 5.1z'
   const PATHS = {
     inbox: 'M2.5 9.3l1.7-5a1.6 1.6 0 0 1 1.5-1.1h4.6a1.6 1.6 0 0 1 1.5 1.1l1.7 5v2.4a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7zM2.5 9.3h3l1 1.7h3l1-1.7h3',
-    today: `${CALENDAR}M7.6 10.1a.4.4 0 1 0 .8 0 .4.4 0 1 0-.8 0`,
+    // A sun: the day at hand.
+    today: 'M4.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0M8 1.6v1M8 13.4v1M1.6 8h1M13.4 8h1M3.5 3.5l.7.7M11.8 11.8l.7.7M12.5 3.5l-.7.7M4.2 11.8l-.7.7',
     upcoming: `${CALENDAR}M5.6 10.1h4.6M8.7 8.6l1.5 1.5-1.5 1.5`,
     waiting: 'M4.3 2.4h7.4M4.3 13.6h7.4M5.2 2.4v1.7C5.2 6 8 6.6 8 8s-2.8 2-2.8 3.9v1.7M10.8 2.4v1.7C10.8 6 8 6.6 8 8s2.8 2 2.8 3.9v1.7',
     // The app's mark: the check leaves the ring.
@@ -18,6 +19,14 @@
     offline: `${CLOUD}M2.6 2.6l10.8 10.8`,
     failed: 'M8 2.7l5.7 10.2H2.3zM8 6.6v2.8M8 11.1h.01',
   }
+  /** The five lists have a color and a solid part. Everything else is a line in the color of its text. */
+  const SOLID: Partial<Record<keyof typeof PATHS, string>> = {
+    inbox: 'M2.5 9.3h3l1 1.7h3l1-1.7h3v2.4a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7z',
+    today: 'M4.8 8a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0',
+    upcoming: 'M2.5 6.7V5.2a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v1.5z',
+    waiting: 'M5.2 13.6v-1.7C5.2 10.3 6.6 9.8 8 9.4c1.4.4 2.8.9 2.8 2.5v1.7z',
+    completed: '',
+  }
   export type IconName = keyof typeof PATHS
 </script>
 
@@ -26,7 +35,10 @@
 </script>
 
 <!-- Decoration only: the text next to it carries the meaning. -->
-<svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true"><path d={PATHS[name]} /></svg>
+<svg width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" style:color={name in SOLID ? `var(--${name})` : null}>
+  {#if SOLID[name]}<path class="solid" d={SOLID[name]} />{/if}
+  <path d={PATHS[name]} />
+</svg>
 
 <style>
   svg {
@@ -40,5 +52,10 @@
     stroke-width: 1.4;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  .solid {
+    fill: currentColor;
+    stroke: none;
   }
 </style>

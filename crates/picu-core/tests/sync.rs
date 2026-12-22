@@ -641,3 +641,81 @@ async fn read_only_pulls_but_never_writes() {
         assert_eq!(n.title(&page_id), "dari Notion");
     });
 }
+
+#[tokio::test]
+async fn subtasks_wait_for_their_parent_and_link_to_its_page() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let step = |title: &str, parent: &str| Fields { parent: Some(parent.into()), ..Fields::new(title) };
+    let refused = json!({ "code": "validation_error", "message": "nope" });
+    world.notion(|n| n.faults.push(("POST /pages", Fault::Refuse(400, None, refused))));
+    let parent = store.create(Fields::new("induk")).unwrap();
+    let child = store.create(step("anak", &parent)).unwrap();
+    engine.push().await.unwrap();
+    world.notion(|n| assert_eq!((n.pages.len(), n.count("POST /pages")), (0, 1)));
+
+    store.retry_failed().unwrap();
+    drain(&mut engine, &store).await;
+    let page = store.task(&parent).unwrap().unwrap().page_id.unwrap();
+    let child = store.task(&child).unwrap().unwrap();
+    assert_eq!(child.fields.parent.as_ref(), Some(&page));
+    world.notion(|n| {
+        let relation = &n.pages[&child.page_id.unwrap()]["properties"]["Parent task"]["relation"];
+        assert_eq!(relation, &json!([{ "id": page }]));
+    });
+
+    // Set in Notion.
+    let foreign = world.notion(|n| {
+        n.add(json!({ "Nama Task": title("dari notion"), "Parent task": { "relation": [{ "id": page }] } }))
+    });
+    engine.pull().await.unwrap();
+    assert_eq!(store.task(&foreign).unwrap().unwrap().fields.parent.as_ref(), Some(&page));
+
+    // The parent is gone: the task still arrives, without the link.
+    world.notion(|n| n.pages.get_mut(&page).unwrap()["in_trash"] = true.into());
+    for gone in [page.as_str(), "tidak-pernah-ada"] {
+        let orphan = store.create(step("yatim", gone)).unwrap();
+        drain(&mut engine, &store).await;
+        let orphan = store.task(&orphan).unwrap().unwrap();
+        assert!(orphan.page_id.is_some() && orphan.fields.parent.is_none());
+    }
+}
+
+#[tokio::test]
+async fn an_existing_task_can_change_its_parent() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let child = store.create(Fields::new("anak")).unwrap();
+    engine.push().await.unwrap();
+    let page_of = |store: &picu_core::Store, id: &str| store.task(id).unwrap().unwrap().page_id.unwrap();
+    let child_page = page_of(&store, &child);
+    let relation = |world: &World| {
+        world.notion(|n| n.pages[&child_page]["properties"]["Parent task"]["relation"].clone())
+    };
+
+    // The new parent was never sent, and the first answer to the link gets lost.
+    let parent = store.create(Fields::new("induk")).unwrap();
+    store.edit(&child, |f| f.parent = Some(parent.clone())).unwrap();
+    world.notion(|n| n.faults.push(("PATCH", Fault::SaveThen503(false))));
+    drain(&mut engine, &store).await;
+    let parent_page = page_of(&store, &parent);
+    assert_eq!(relation(&world), json!([{ "id": parent_page }]));
+    assert_eq!(store.task(&child).unwrap().unwrap().fields.parent, Some(parent_page.clone()));
+    assert_eq!(store.conflicts().unwrap(), []);
+
+    // Another parent that is gone: the old link stays, the rest of the edit arrives.
+    store
+        .edit(&child, |f| {
+            f.parent = Some("tidak-pernah-ada".into());
+            f.title = "baru".into();
+        })
+        .unwrap();
+    drain(&mut engine, &store).await;
+    assert_eq!(relation(&world), json!([{ "id": parent_page }]));
+    let task = store.task(&child).unwrap().unwrap();
+    assert_eq!((task.fields.title.as_str(), task.fields.parent), ("baru", Some(parent_page)));
+
+    store.edit(&child, |f| f.parent = None).unwrap();
+    drain(&mut engine, &store).await;
+    assert_eq!(relation(&world), json!([]));
+}

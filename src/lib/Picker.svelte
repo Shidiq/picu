@@ -94,25 +94,26 @@
         {#if option.hint}<kbd>{option.hint}</kbd>{/if}
       </li>
     {:else}
-      <li class="none">Tidak ada yang cocok dengan “{query}”.</li>
+      <li class="none">Tidak ada yang cocok dengan “{query}”</li>
     {/each}
   </ul>
 </dialog>
 
 <style>
   input {
-    padding: 12px 14px;
+    padding: 12px 16px;
     border: 0;
     border-bottom: 1px solid var(--line);
     border-radius: 0;
     background: none;
     font-size: 16px;
+    line-height: 24px;
     outline: none;
   }
 
   ul {
     margin: 0;
-    padding: 6px;
+    padding: 8px;
     max-height: 340px;
     overflow-y: auto;
     list-style: none;

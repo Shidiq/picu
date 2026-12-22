@@ -14,7 +14,7 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 pub const TASKS: &str = "11111111-1111-1111-1111-111111111111";
 const PROJECTS: &str = "22222222-2222-2222-2222-222222222222";
-const TYPES: [(&str, &str); 10] = [
+const TYPES: [(&str, &str); 11] = [
     ("Nama Task", "title"),
     ("Status", "status"),
     ("Done", "checkbox"),
@@ -25,6 +25,7 @@ const TYPES: [(&str, &str); 10] = [
     ("Catatan", "rich_text"),
     ("Client ID", "rich_text"),
     ("Recurrence", "rich_text"),
+    ("Parent task", "relation"),
 ];
 
 #[derive(Clone, Debug)]

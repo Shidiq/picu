@@ -11,10 +11,11 @@ use crate::model::{Due, Fields, Patch, Project, Schema};
 
 const VERSION: &str = "2026-12-01";
 const CLIENT_ID: &str = "Client ID";
+pub(crate) const PARENT: &str = "Parent task";
 const MAX_ATTEMPTS: u32 = 6;
 
 /// `Fields` key, Notion property name, Notion property type.
-const PROPERTIES: [(&str, &str, &str); 9] = [
+const PROPERTIES: [(&str, &str, &str); 10] = [
     ("title", "Nama Task", "title"),
     ("status", "Status", "status"),
     ("done", "Done", "checkbox"),
@@ -24,6 +25,7 @@ const PROPERTIES: [(&str, &str, &str); 9] = [
     ("tags", "Tags", "multi_select"),
     ("note", "Catatan", "rich_text"),
     ("recurrence", "Recurrence", "rich_text"),
+    ("parent", PARENT, "relation"),
 ];
 
 /// What a failed request means for the change it carried.
@@ -302,7 +304,10 @@ impl Client {
         let props = &raw["properties"];
         let mut patch = Patch::new();
         for (key, name, kind) in PROPERTIES {
-            if let Some(value) = from_property(kind, &props[name]) {
+            if let Some(mut value) = from_property(kind, &props[name]) {
+                if key == "parent" {
+                    value = value.get(0).cloned().unwrap_or_default();
+                }
                 patch.insert(key.into(), value);
             }
         }
@@ -429,6 +434,7 @@ fn to_properties(patch: &Patch) -> Result<Value> {
             "projects" => fields.projects.iter().map(|id| json!({ "id": id })).collect(),
             "tags" => fields.tags.iter().map(|t| json!({ "name": t })).collect(),
             "note" => rich_text(&fields.note),
+            "parent" => fields.parent.iter().map(|id| json!({ "id": id })).collect(),
             _ => rich_text(&fields.recurrence),
         };
         out[name] = json!({ kind: value });
@@ -454,7 +460,7 @@ pub(crate) fn unknown_options(patch: &Patch, schema: &Schema) -> Vec<String> {
 fn parse_schema(raw: &Value) -> Result<Schema> {
     let props = &raw["properties"];
     for (_, name, kind) in PROPERTIES {
-        let optional = name == "Recurrence";
+        let optional = ["Recurrence", PARENT].contains(&name);
         match props[name]["type"].as_str() {
             Some(found) if found == kind => {}
             None if optional => {}

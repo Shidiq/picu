@@ -15,12 +15,19 @@ export interface Task {
   tags: string[]
   note: string
   recurrence: string
+  /** The task this one is a step of. */
+  parent: string | null
   complete: boolean
   /** The repetition in words, empty if there is none. */
   repeats: string
   /** Local date and time of the due date. */
   date: string | null
   time: string | null
+  /** Shown right below its parent. */
+  nested: boolean
+  parent_title: string | null
+  /** Completed and all subtasks. */
+  steps: [number, number]
 }
 
 export interface Project {
@@ -35,9 +42,20 @@ export interface Sidebar {
   today: string
   counts: { inbox: number; today: number; upcoming: number; waiting: number }
   projects: Project[]
+  /** Whether Notion has the property that links subtasks. */
+  subtasks: boolean
   statuses: string[]
   priorities: string[]
   tags: string[]
+}
+
+/** A project or a task to pick in the edit form. */
+export interface Choice {
+  id: string
+  name: string
+  hint: string
+  /** What the edited task's projects become with this choice. */
+  projects: string[]
 }
 
 export type Status =
@@ -81,7 +99,10 @@ export type Command =
   | { cmd: 'sidebar' | 'undo' | 'details' | 'retry' | 'refresh' }
   | { cmd: 'view'; view: View }
   | { cmd: 'parse'; text: string; ignored: string[]; caret: number }
-  | { cmd: 'add'; text: string; ignored: string[]; view: View }
+  | { cmd: 'add'; text: string; ignored: string[]; view: View; parent?: string }
+  | { cmd: 'subtasks'; id: string }
+  | { cmd: 'find_project'; query: string }
+  | { cmd: 'find_parent'; id: string; query: string }
   | { cmd: 'complete' | 'reopen' | 'drop_failed'; id: string }
   | { cmd: 'reschedule'; ids: string[]; date: string | null; time: string | null }
   | { cmd: 'move'; id: string; project: string | null }
@@ -92,7 +113,13 @@ export type Command =
       title?: string
       note?: string
       status?: string
+      /** Empty to remove it. */
+      priority?: string
       tags?: string[]
+      /** Empty for the Inbox. */
+      projects?: string[]
+      /** Empty to make it a task of its own. */
+      parent?: string
       due?: { date: string | null; time: string | null }
       repeat?: string
     }

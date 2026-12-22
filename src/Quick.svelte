@@ -39,14 +39,14 @@
 
 <style>
   main {
-    padding: 13px;
+    padding: 7px 7px 11px;
     /* The panel often opens over a window of the same color. Matches its corner radius. */
     border: 1px solid var(--line);
     border-radius: 14px;
   }
 
   p {
-    margin: 6px 10px 0;
+    margin: 4px 9px 0;
     color: var(--high);
     font-size: 12px;
   }

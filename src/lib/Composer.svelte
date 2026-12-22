@@ -172,7 +172,7 @@
   .mirror,
   textarea {
     grid-area: 1 / 1;
-    padding: 8px 10px;
+    padding: 8px;
     border: 1px solid transparent;
     border-radius: 8px;
     font: inherit;
@@ -185,7 +185,6 @@
 
   .mirror {
     color: transparent;
-    background: var(--bg);
   }
 
   mark {
@@ -197,7 +196,8 @@
   textarea {
     height: 100%;
     background: none;
-    border-color: var(--line);
+    /* The card around it shows where the text goes. */
+    outline: none;
     overflow: hidden;
     resize: none;
   }
@@ -211,7 +211,7 @@
   li {
     display: flex;
     justify-content: space-between;
-    padding: 4px 10px;
+    padding: 4px 8px;
     border-radius: 8px;
   }
 
@@ -224,7 +224,7 @@
   }
 
   p {
-    margin: 6px 10px 0;
+    margin: 4px 9px 0;
     overflow: hidden;
     color: var(--muted);
     font-size: 12px;

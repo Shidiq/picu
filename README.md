@@ -18,7 +18,7 @@ Semua data di gambar fiktif.
 | `A` | Tambah task di jendela utama |
 | `↑` `↓` atau `J` `K` | Berpindah |
 | `X` | Selesai, atau buka lagi |
-| `E` atau `Enter` | Edit judul, catatan, status, tenggat, pengulangan, tag |
+| `E` atau `Enter` | Edit judul, catatan, proyek, task induk, sub task, status, prioritas, tenggat, pengulangan, tag |
 | `T` / `⇧T` | Jadwal ulang satu task / semua yang terlambat |
 | `M` | Pindah proyek |
 | `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |
@@ -46,6 +46,18 @@ Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke
 - Mengurungkan atau membuka lagi di Picu juga membatalkan task baru itu, kecuali sudah kamu ubah.
 - Status `Delegate` dan `Decluter` menghentikan pengulangan. Mengosongkan "Berulang" di form edit juga.
 - `tiap tanggal 31` jatuh di hari terakhir pada bulan yang lebih pendek.
+
+### Sub task
+
+- Tambahkan dari form edit: tulis di kolom "Sub task", lalu Enter. Tanggal, prioritas, dan tag dibaca seperti di Quick Add.
+  Sub task langsung tersimpan, juga jika form ditutup dengan Batal.
+- Task yang sudah ada dijadikan sub task lewat "Task induk" di form edit: ketik sebagian judul induknya, lalu Enter.
+  Proyeknya mengikuti induk, dan bisa diganti sebelum disimpan. Kosongkan kolomnya untuk melepas.
+- Sub task adalah task biasa di Notion, terhubung lewat property relasi `Parent task`. Satu tingkat saja.
+- Di Inbox, Menunggu, dan proyek, sub task tampil di bawah induknya. Di daftar lain, nama induknya tertulis di baris.
+- Menyelesaikan atau memindahkan induk di Picu ikut berlaku untuk sub task yang masih aktif. `⌘Z` mengembalikan semuanya.
+  Jika induk diselesaikan di Notion, sub task tetap aktif.
+- Task berulang berikutnya dibuat tanpa sub task.
 
 ## Memasang dan memperbarui
 

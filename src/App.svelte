@@ -47,9 +47,9 @@
   const EMPTY: Record<View['kind'], string> = {
     inbox: 'Inbox kosong. Tekan A untuk menambah task.',
     today: 'Tidak ada task untuk hari ini. Tekan A untuk menambah.',
-    upcoming: 'Tidak ada task dalam 7 hari ke depan.',
-    waiting: 'Tidak ada task yang sedang ditunggu.',
-    completed: 'Belum ada task yang selesai dalam 7 hari terakhir.',
+    upcoming: 'Tidak ada task dalam 7 hari ke depan',
+    waiting: 'Tidak ada task yang sedang ditunggu',
+    completed: 'Belum ada task yang selesai dalam 7 hari terakhir',
     project: 'Belum ada task aktif di sini. Tekan A untuk menambah.',
     search: 'Tidak ada task yang cocok. Coba kata lain, atau tekan Esc.',
   }
@@ -77,6 +77,9 @@
 
   const today = $derived(side?.today ?? '')
   const projects = $derived(new Map(side?.projects.map((p) => [p.id, p])))
+  const headingIcon = $derived<IconName>(
+    view.kind === 'project' && projects.get(view.arg)?.area ? 'area' : view.kind,
+  )
   const index = $derived(rows.findIndex((r) => r.id === currentId))
   const current = $derived(rows[index])
   const overdue = $derived(view.kind === 'today' ? rows.filter((r) => r.date && r.date < today) : [])
@@ -528,8 +531,9 @@
   <main>
     <div class="top" bind:offsetHeight={top}>
       <header data-tauri-drag-region>
+        <Icon name={headingIcon} size={24} />
         <h1>{heading}</h1>
-        <button class="button add-button" onclick={startAdding}><Icon name="add" /> Tambah task <kbd>A</kbd></button>
+        <button class="add-button" onclick={startAdding}><Icon name="add" /> Tambah task <kbd>A</kbd></button>
       </header>
       {#if adding}
         <div class="add">
@@ -564,6 +568,8 @@
               {projects}
               priorities={side?.priorities ?? []}
               current={task.id === currentId}
+              dated={view.kind === 'upcoming' || (view.kind === 'today' && task.date === today)}
+              within={view.kind === 'project' ? view.arg : null}
               ontoggle={() => toggle(task)}
               onselect={() => select(task.id)}
               onedit={() => (dialog = { kind: 'edit', task })}
@@ -608,8 +614,12 @@
   <Editor
     task={dialog.task}
     statuses={side?.statuses ?? []}
+    priorities={side?.priorities ?? []}
+    {projects}
+    subtasks={side?.subtasks ?? false}
     tags={side?.tags ?? []}
     onsave={(command) => run(command, 'Perubahan disimpan')}
+    onchange={load}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'details'}
@@ -633,7 +643,7 @@
 <style>
   .app {
     display: grid;
-    grid-template-columns: 220px 1fr;
+    grid-template-columns: var(--sidebar) 1fr;
     height: 100%;
   }
 
@@ -641,7 +651,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 0 10px 10px;
+    padding: 0 12px 12px;
     background: var(--side);
     border-right: 1px solid var(--line);
   }
@@ -655,7 +665,7 @@
   nav {
     flex: 1;
     min-height: 0;
-    margin: 10px 0;
+    margin: 12px 0;
     overflow-y: auto;
   }
 
@@ -672,8 +682,9 @@
   }
 
   .search input {
-    padding-left: 30px;
+    padding-left: 32px;
     color: var(--text);
+    background: var(--open);
     appearance: none;
     -webkit-appearance: none;
   }
@@ -681,7 +692,7 @@
   .search kbd {
     position: absolute;
     top: 6px;
-    right: 10px;
+    right: 8px;
     pointer-events: none;
   }
 
@@ -696,8 +707,9 @@
     align-items: center;
     gap: 8px;
     width: 100%;
-    padding: 5px 8px;
-    border-radius: 8px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 6px;
   }
 
   .nav > :global(svg) {
@@ -719,17 +731,12 @@
 
   .nav:active,
   .sync:active {
-    background: var(--line);
+    background: var(--open);
   }
 
   .nav[aria-current] {
-    color: var(--accent);
-    background: var(--hover);
-    font-weight: 600;
-  }
-
-  .nav[aria-current] > :global(svg) {
-    color: inherit;
+    background: var(--open);
+    font-weight: 500;
   }
 
   .count {
@@ -740,14 +747,16 @@
 
   h2 {
     margin: 0;
-    font-size: 12px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0.01em;
-    color: var(--muted);
+    color: var(--accent);
   }
 
   nav h2 {
-    margin: 14px 8px 4px;
+    margin: 20px 8px 4px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 16px;
   }
 
   .sync {
@@ -790,18 +799,18 @@
   header {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 14px 20px 10px;
+    gap: 8px;
+    padding: 32px 32px 12px;
   }
 
   h1 {
+    flex: 1;
+    min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: 22px;
-    font-weight: 700;
-    line-height: 1.25;
-    letter-spacing: -0.02em;
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 32px;
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
@@ -811,26 +820,48 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 6px;
-    padding-left: 9px;
-    background: var(--bg);
+    gap: 8px;
+    height: 32px;
+    margin-right: -8px;
+    padding: 0 8px;
+    color: var(--accent);
+    border-radius: 8px;
   }
 
+  .add-button:hover {
+    background: var(--hover);
+  }
+
+  .add-button:active {
+    background: var(--open);
+  }
+
+  /* The new task lies on the list like a card. */
   .add {
-    padding: 0 20px 10px;
+    margin: 0 24px 12px;
+    padding: 4px 4px 12px;
+    background: var(--sheet);
+    border-radius: 12px;
+    box-shadow: var(--card);
   }
 
   .list {
     height: 100%;
-    padding: 0 10px 64px;
+    padding: 0 24px 64px;
     overflow-y: auto;
   }
 
   .section {
     display: flex;
+    align-items: center;
     justify-content: space-between;
-    padding: 12px 10px 6px;
-    font-size: 12px;
+    margin: 0 8px 4px;
+    padding: 0 0 4px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  ul + .section {
+    margin-top: 24px;
   }
 
   ul {
@@ -841,7 +872,9 @@
 
   .section button {
     padding: 2px 8px;
-    margin: -2px -8px;
+    margin-right: -8px;
+    color: var(--muted);
+    font-size: 12px;
     border-radius: 6px;
   }
 
@@ -850,20 +883,16 @@
   }
 
   .section button:active {
-    background: var(--line);
+    background: var(--open);
   }
 
   .empty {
     display: grid;
     justify-items: center;
-    gap: 10px;
+    gap: 12px;
     margin: 18vh 24px 0;
     color: var(--muted);
     text-align: center;
-  }
-
-  .empty > :global(svg) {
-    color: var(--accent);
   }
 
   .empty p {
@@ -874,7 +903,7 @@
   .toast {
     position: fixed;
     bottom: 16px;
-    left: 220px;
+    left: var(--sidebar);
     right: 0;
     display: flex;
     justify-content: center;
@@ -885,19 +914,19 @@
     display: flex;
     gap: 16px;
     max-width: 80%;
-    padding: 8px 14px;
+    padding: 8px 16px;
     color: var(--bg);
     background: var(--text);
     border-radius: 12px;
-    box-shadow: 0 6px 24px rgb(0 0 0 / 0.2);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.16);
     pointer-events: auto;
-    animation: rise 150ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    animation: rise 150ms var(--ease);
   }
 
   /* Starts visible, like every animation here. */
   @keyframes rise {
     from {
-      transform: translateY(10px);
+      transform: translateY(8px);
     }
   }
 
@@ -913,10 +942,28 @@
 
   .toast button {
     flex: none;
-    font-weight: 600;
+    font-weight: 500;
   }
 
   .toast kbd {
     color: inherit;
+  }
+
+  @media (max-width: 720px) {
+    .app {
+      --sidebar: 200px;
+    }
+
+    header {
+      padding-inline: 16px;
+    }
+
+    .list {
+      padding-inline: 8px;
+    }
+
+    .add {
+      margin-inline: 8px;
+    }
   }
 </style>

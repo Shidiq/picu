@@ -22,7 +22,7 @@
 
   const FIELDS: Record<string, string> = {
     title: 'Judul', status: 'Status', done: 'Done', due: 'Due Date', priority: 'Prioritas',
-    projects: 'Project', tags: 'Tags', note: 'Catatan', recurrence: 'Recurrence',
+    projects: 'Project', tags: 'Tags', note: 'Catatan', recurrence: 'Recurrence', parent: 'Parent task',
   }
 
   let confirming = $state('')
@@ -113,6 +113,7 @@
   h2 {
     margin: 16px 0 4px;
     font-size: inherit;
+    font-weight: 600;
   }
 
   ul {

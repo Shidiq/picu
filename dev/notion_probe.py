@@ -158,6 +158,9 @@ def setup(page_url):
         "Client ID": {"rich_text": {}},
         "Recurrence": {"rich_text": {}},
     })
+    # It points at its own database, which has to exist first.
+    api("PATCH", f"data_sources/{tasks}", {"properties": {
+        "Parent task": {"relation": {"data_source_id": tasks, "single_property": {}}}}})
     IDS_FILE.write_text(json.dumps({"projects": projects, "tasks": tasks}, indent=2) + "\n")
     print("ok    databases created")
 

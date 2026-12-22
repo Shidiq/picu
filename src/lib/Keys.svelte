@@ -67,12 +67,12 @@
 
 <style>
   dialog {
-    padding: 14px 18px;
+    padding: 16px;
     overflow-y: auto;
   }
 
   h2 {
-    margin: 12px 0 4px;
+    margin: 16px 0 4px;
     color: var(--muted);
     font-size: 12px;
     font-weight: 600;
@@ -90,7 +90,7 @@
     display: flex;
     justify-content: space-between;
     gap: 16px;
-    padding: 1.5px 0;
+    padding: 2px 0;
   }
 
   dd {

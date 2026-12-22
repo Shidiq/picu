@@ -110,11 +110,11 @@ Autentikasi memakai internal connection yang saya buat sendiri dan hanya diberi 
 
 **Sistem:** ikon menu bar dengan jumlah task hari ini, notifikasi lokal untuk task yang memiliki jam, launch at login (opsional), dan mode terang/gelap mengikuti sistem.
 
-**Tidak termasuk versi 1:** editor isi page, subtask, kolaborasi, Kanban, statistik, versi mobile, versi Windows, fitur AI. Jangan menambahkannya.
+**Tidak termasuk versi 1:** editor isi page, kolaborasi, Kanban, statistik, versi mobile, versi Windows, fitur AI. Jangan menambahkannya.
 
 ## Tampilan
 
-Tenang dan padat seperti Todoist: sidebar, satu daftar, font sistem, satu warna aksen. Warna lain hanya untuk prioritas dan overdue. Setiap baris berisi checkbox, judul, tanggal, dan proyek. Animasi maksimal 150 ms dan mengikuti Reduce Motion. Jangan meniru logo atau aset Todoist.
+Tenang dan lapang seperti Things 3: sidebar abu, satu daftar di atas putih, font sistem, satu warna aksen biru. Warna lain hanya untuk prioritas, overdue, dan ikon lima daftar utama. Setiap baris berisi checkbox, judul dengan proyek di bawahnya, dan tanggal. Animasi maksimal 150 ms dan mengikuti Reduce Motion. Jangan meniru logo atau aset Todoist maupun Things.
 
 ## Target performa (build release, 2.000 task)
 
