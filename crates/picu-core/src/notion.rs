@@ -61,6 +61,8 @@ pub struct Config {
     pub timeout: Duration,
     /// First retry delay when Notion sends no `Retry-After`.
     pub backoff: Duration,
+    /// Refuses every request that could change something in Notion.
+    pub read_only: bool,
 }
 
 impl Config {
@@ -72,6 +74,7 @@ impl Config {
             projects,
             timeout: Duration::from_secs(70),
             backoff: Duration::from_secs(1),
+            read_only: false,
         }
     }
 }
@@ -119,6 +122,10 @@ impl Client {
         query: &[(&str, &str)],
         body: Option<&Value>,
     ) -> Result<Value> {
+        let reads = method == "GET" || (path.starts_with("data_sources/") && path.ends_with("/query"));
+        if self.config.read_only && !reads {
+            return Err(ApiError::Fatal("Mode hanya baca: perubahan tidak dikirim ke Notion".into()));
+        }
         let method = method.parse().map_err(|_| ApiError::Fatal("invalid method".into()))?;
         let url = format!("{}/{path}", self.config.base_url);
         let uncertain = |message: String| ApiError::Uncertain { message, committed_id: None };

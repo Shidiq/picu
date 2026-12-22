@@ -276,8 +276,17 @@ impl World {
     }
 
     pub fn engine_at(&self, base_url: String) -> Engine {
+        self.engine_with(base_url, false)
+    }
+
+    pub fn read_only_engine(&self) -> Engine {
+        self.engine_with(self.server.uri(), true)
+    }
+
+    fn engine_with(&self, base_url: String, read_only: bool) -> Engine {
         let mut config = Config::new("test-token".into(), TASKS.into(), PROJECTS.into());
         config.base_url = base_url;
+        config.read_only = read_only;
         config.timeout = Duration::from_millis(250);
         config.backoff = Duration::from_millis(20);
         Engine::open(&self.path, Client::new(config).unwrap(), self.timing.clone()).unwrap()

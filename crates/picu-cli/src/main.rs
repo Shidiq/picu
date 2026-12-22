@@ -17,7 +17,8 @@ picu rename <id> <judul>
 picu sync | reconcile | watch      sinkronisasi dengan Notion
 picu status | conflicts | retry
 
-<id> adalah 8 karakter yang tampil di daftar. Database lokal: $PICU_DB, bawaan dev/picu-test.db.";
+<id> adalah 8 karakter yang tampil di daftar. Database lokal: $PICU_DB, bawaan dev/picu-test.db.
+Database Notion: $PICU_IDS, bawaan dev/test-ids.json. Selain database uji, hanya dibaca.";
 
 type Res<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -124,9 +125,14 @@ async fn sync(store: &Store) -> Res {
 
 fn engine() -> Res<Engine> {
     let token = picu_core::keychain::token()?;
-    let ids: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("dev/test-ids.json")?)?;
-    let id = |key: &str| ids[key].as_str().map(String::from).ok_or(format!("dev/test-ids.json: {key}?"));
-    let client = Client::new(Config::new(token, id("tasks")?, id("projects")?))?;
+    let read =
+        |path: &str| -> Res<serde_json::Value> { Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?) };
+    let test = read("dev/test-ids.json")?;
+    let ids = std::env::var("PICU_IDS").map_or_else(|_| Ok(test.clone()), |path| read(&path))?;
+    let id = |key: &str| ids[key].as_str().map(String::from).ok_or(format!("ID {key} tidak ada"));
+    let mut config = Config::new(token, id("tasks")?, id("projects")?);
+    config.read_only = ids != test;
+    let client = Client::new(config)?;
     Ok(Engine::open(&db_path(), client, Timing::default())?)
 }
 

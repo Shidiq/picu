@@ -620,3 +620,24 @@ async fn undoing_a_completion_trashes_only_the_next_page_and_it_can_come_back() 
     assert!(second.id != first.id && second.fields == first.fields);
     assert_eq!(pages(), (3, 1));
 }
+
+#[tokio::test]
+async fn read_only_pulls_but_never_writes() {
+    let world = World::new().await;
+    let page_id = world.notion(|n| n.add(json!({ "Nama Task": title("dari Notion") })));
+    let (mut store, mut engine) = (world.store(), world.read_only_engine());
+    engine.pull().await.unwrap();
+    engine.reconcile().await.unwrap();
+    let task = store.view(&View::Inbox, today()).unwrap().remove(0);
+    assert_eq!(task.page_id.as_deref(), Some(page_id.as_str()));
+
+    let created = store.create(Fields::new("lokal")).unwrap();
+    assert!(matches!(engine.push().await, Err(SyncError::Api(ApiError::Fatal(_)))));
+    store.discard_created(&created).unwrap();
+    store.edit(&task.id, |f| f.title = "diubah".into()).unwrap();
+    assert!(matches!(engine.push().await, Err(SyncError::Api(ApiError::Fatal(_)))));
+    world.notion(|n| {
+        assert_eq!((n.count("POST /pages"), n.count("PATCH"), n.pages.len()), (0, 0, 1));
+        assert_eq!(n.title(&page_id), "dari Notion");
+    });
+}
