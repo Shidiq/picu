@@ -86,7 +86,16 @@ export type Command =
   | { cmd: 'reschedule'; ids: string[]; date: string | null; time: string | null }
   | { cmd: 'move'; id: string; project: string | null }
   | { cmd: 'prioritize'; id: string; priority: string | null }
-  | { cmd: 'update'; id: string; title?: string; note?: string; status?: string; tags?: string[]; repeat?: string }
+  | {
+      cmd: 'update'
+      id: string
+      title?: string
+      note?: string
+      status?: string
+      tags?: string[]
+      due?: { date: string | null; time: string | null }
+      repeat?: string
+    }
 
 export const native = '__TAURI_INTERNALS__' in window
 

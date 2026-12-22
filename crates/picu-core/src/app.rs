@@ -59,6 +59,7 @@ pub enum Command {
         note: Option<String>,
         status: Option<String>,
         tags: Option<Vec<String>>,
+        due: Option<When>,
         /// `tiap senin`, or empty to stop repeating.
         repeat: Option<String>,
     },
@@ -70,6 +71,13 @@ pub enum Command {
     },
     Retry,
     Refresh,
+}
+
+/// A complete due date: no `date` clears it, no `time` makes it all-day.
+#[derive(Clone, Debug, Deserialize)]
+pub struct When {
+    date: Option<NaiveDate>,
+    time: Option<String>,
 }
 
 impl Command {
@@ -185,7 +193,7 @@ impl App {
             }
             Command::Reopen { id } => self.edit("Dibuka lagi", id, Fields::reopen)?,
             Command::Reschedule { ids, date, time } => {
-                let time = time.and_then(|t| NaiveTime::parse_from_str(&t, "%H:%M").ok());
+                let time = parse_clock(time);
                 let patches = self.store.edit_all(&ids, |f| f.reschedule(date, time))?;
                 let label = match ids.as_slice() {
                     [id] => format!("Dijadwalkan ulang: {}", self.title(id)?),
@@ -199,7 +207,7 @@ impl App {
             Command::Prioritize { id, priority } => {
                 self.edit("Prioritas diubah", id, |f| f.priority = priority)?;
             }
-            Command::Update { id, title, note, status, tags, repeat } => {
+            Command::Update { id, title, note, status, tags, due, repeat } => {
                 let repeat = match repeat.as_deref().map(str::trim) {
                     None => None,
                     Some("") => Some(None),
@@ -210,6 +218,16 @@ impl App {
                     f.title = title.map_or_else(|| f.title.clone(), |t| t.trim().to_owned());
                     f.note = note.unwrap_or_else(|| f.note.clone());
                     f.tags = tags.unwrap_or_else(|| f.tags.clone());
+                    if let Some(When { date, time }) = due {
+                        let time = parse_clock(time);
+                        if time.is_none()
+                            && f.due.as_ref().and_then(Due::local).is_some_and(|d| d.1.is_some())
+                        {
+                            // `reschedule` would keep the old time.
+                            f.due = None;
+                        }
+                        f.reschedule(date, time);
+                    }
                     if let Some(rule) = repeat {
                         if let (Some(rule), None) = (&rule, &f.due) {
                             f.set_due(Some(Due::on(rule.first(today))));
@@ -321,6 +339,10 @@ fn reminder(task: Task) -> Option<Reminder> {
     Some(Reminder { id: task.id, title: task.fields.title, at })
 }
 
+fn parse_clock(time: Option<String>) -> Option<NaiveTime> {
+    NaiveTime::parse_from_str(&time?, "%H:%M").ok()
+}
+
 fn clock(time: NaiveTime) -> String {
     time.format("%H:%M").to_string()
 }
@@ -364,6 +386,7 @@ mod tests {
             json!({ "cmd": "reschedule", "ids": [id], "date": "2030-01-01", "time": "14:00" }),
             json!({ "cmd": "move", "id": id, "project": "p1" }),
             json!({ "cmd": "prioritize", "id": id, "priority": "Tinggi" }),
+            json!({ "cmd": "update", "id": id, "due": { "date": "2030-01-01", "time": "14:00" } }),
             json!({ "cmd": "update", "id": id, "title": "b", "note": "n", "status": "Waiting for", "tags": ["x"] }),
         ] {
             call(&mut app, command.clone());
@@ -392,6 +415,29 @@ mod tests {
         assert_eq!(view(&mut app, "today").len(), 0);
         call(&mut app, json!({ "cmd": "undo" }));
         assert_eq!(view(&mut app, "today").len(), 3);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn the_form_sets_and_clears_the_due_date() {
+        let (mut app, path) = app();
+        let id =
+            call(&mut app, json!({ "cmd": "add", "text": "a", "view": { "kind": "inbox" } }))["id"].clone();
+        let mut set = |change: Value| {
+            let mut command = json!({ "cmd": "update", "id": id });
+            command.as_object_mut().unwrap().extend(change.as_object().unwrap().clone());
+            call(&mut app, command);
+            let row = view(&mut app, "inbox").remove(0);
+            (row["date"].clone(), row["time"].clone(), row["status"].clone())
+        };
+        let timed = (json!("2030-01-01"), json!("14:00"), json!("Backlog"));
+        assert_eq!(set(json!({ "due": { "date": "2030-01-01", "time": "14:00" } })), timed);
+        // Saving other fields leaves it alone.
+        assert_eq!(set(json!({ "title": "b" })), timed);
+        let all_day = (json!("2030-01-01"), Value::Null, json!("Backlog"));
+        assert_eq!(set(json!({ "due": { "date": "2030-01-01", "time": null } })), all_day);
+        let none = (Value::Null, Value::Null, json!("Not started"));
+        assert_eq!(set(json!({ "due": { "date": null, "time": null } })), none);
         std::fs::remove_file(path).unwrap();
     }
 

@@ -18,7 +18,7 @@ Semua data di gambar fiktif.
 | `A` | Tambah task di jendela utama |
 | `↑` `↓` atau `J` `K` | Berpindah |
 | `X` | Selesai, atau buka lagi |
-| `E` atau `Enter` | Edit judul, catatan, status, pengulangan, tag |
+| `E` atau `Enter` | Edit judul, catatan, status, tenggat, pengulangan, tag |
 | `T` / `⇧T` | Jadwal ulang satu task / semua yang terlambat |
 | `M` | Pindah proyek |
 | `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |

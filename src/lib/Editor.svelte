@@ -1,5 +1,6 @@
 <script lang="ts">
   import { call, type Command, type Parsed, type Task } from './backend.ts'
+  import TagInput from './TagInput.svelte'
 
   let {
     task,
@@ -21,6 +22,8 @@
   let title = $state(original.title)
   let note = $state(original.note)
   let status = $state(original.status ?? '')
+  let date = $state(original.date ?? '')
+  let time = $state(original.time ?? '')
   let repeat = $state(original.repeats)
   /** Checked while typing, so saving can refuse without closing the form. */
   let repeatOk = $state(true)
@@ -28,6 +31,8 @@
   let checked = repeat
   let chosen = $state([...original.tags])
   let dialog: HTMLDialogElement
+  let form: HTMLFormElement
+  let dateField: HTMLInputElement
 
   // Options that are not in the schema stay selectable instead of vanishing.
   const withCurrent = (options: string[], current: string[]) => [
@@ -49,12 +54,21 @@
     repeatOk = ok
   }
 
+  function clearDue() {
+    // A half-typed date is already empty to Svelte, so the field is cleared directly.
+    dateField.value = date = time = ''
+  }
+
   function save(event?: Event) {
     event?.preventDefault()
+    // Cmd+Enter skips the browser's check. A half-typed date reads as empty and would clear the date.
+    if (!form.reportValidity()) return
     // Enter came before the last check returned.
     if (checked !== repeat) return void checkRepeat().then(() => checked === repeat && save())
     if (!title.trim() || !repeatOk) return
     const same = chosen.length === original.tags.length && chosen.every((t) => original.tags.includes(t))
+    const at = date ? time : ''
+    const sameDue = date === (original.date ?? '') && at === (original.time ?? '')
     onsave({
       cmd: 'update',
       id: original.id,
@@ -62,6 +76,7 @@
       note: note === original.note ? undefined : note,
       status: status === (original.status ?? '') ? undefined : status,
       tags: same ? undefined : $state.snapshot(chosen),
+      due: sameDue ? undefined : { date: date || null, time: at || null },
       repeat: repeat === original.repeats ? undefined : repeat,
     })
     onclose()
@@ -69,19 +84,30 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key === 'Enter' && event.metaKey) save(event)
+    else if (event.key === 'Escape' && event.target === dateField) {
+      // Closes the calendar, which goes with the focus, instead of the whole form.
+      event.preventDefault()
+      dialog.focus()
+    }
   }
 </script>
 
-<dialog bind:this={dialog} {onclose} {onkeydown} aria-label="Edit task">
-  <form onsubmit={save}>
+<dialog bind:this={dialog} tabindex="-1" {onclose} {onkeydown} aria-label="Edit task">
+  <form bind:this={form} onsubmit={save}>
     <label>Judul <input type="text" bind:value={title} required autocomplete="off" /></label>
-    <label>Catatan <textarea rows="4" bind:value={note}></textarea></label>
+    <label>Catatan <textarea rows="3" bind:value={note}></textarea></label>
     <label>
       Status
       <select bind:value={status}>
         {#each withCurrent(statuses, [original.status ?? '']) as option (option)}<option>{option}</option>{/each}
       </select>
     </label>
+    <fieldset class="due">
+      <legend>Tenggat</legend>
+      <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
+      <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
+      <button type="button" class="button" aria-label="Hapus tenggat" onclick={clearDue}>Hapus</button>
+    </fieldset>
     <label>
       Berulang
       <input type="text" bind:value={repeat} placeholder="tiap senin, setiap 2 minggu, tiap tanggal 5" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
@@ -91,11 +117,7 @@
     </label>
     <fieldset>
       <legend>Tags</legend>
-      {#each withCurrent(tags, original.tags) as tag (tag)}
-        <label class="tag"><input type="checkbox" value={tag} bind:group={chosen} /> {tag}</label>
-      {:else}
-        <span class="none">Belum ada tag di Notion.</span>
-      {/each}
+      <TagInput options={withCurrent(tags, original.tags)} bind:chosen />
     </fieldset>
     <footer>
       <button type="button" class="button" onclick={onclose}>Batal</button>
@@ -122,9 +144,7 @@
   }
 
   fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px 14px;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
@@ -135,26 +155,19 @@
     color: var(--muted);
   }
 
-  .tag {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text);
+  .due {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
   }
 
-  .tag input {
-    width: auto;
-    margin: 0;
-    accent-color: var(--accent);
+  .due > :disabled {
+    opacity: 0.5;
   }
 
   label > .error {
     color: var(--high);
     font-size: 12px;
-  }
-
-  .none {
-    color: var(--muted);
   }
 
   footer {
