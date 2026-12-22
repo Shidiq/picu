@@ -168,8 +168,12 @@ impl Client {
 
     pub(crate) async fn schema(&self) -> Result<Schema> {
         let path = format!("data_sources/{}", self.config.tasks);
-        let raw = self.send("GET", &path, &[], None).await.map_err(no_access)?;
-        parse_schema(&raw)
+        let tasks = self.send("GET", &path, &[], None).await.map_err(no_access)?;
+        let path = format!("data_sources/{}", self.config.projects);
+        let projects = self.send("GET", &path, &[], None).await.map_err(no_access)?;
+        let mut schema = parse_schema(&tasks)?;
+        schema.complete_projects = complete_options(&projects["properties"]["Status"]["status"]);
+        Ok(schema)
     }
 
     pub(crate) async fn projects(&self) -> Result<Vec<Project>> {
@@ -457,7 +461,11 @@ fn parse_schema(raw: &Value) -> Result<Schema> {
     };
     let properties: BTreeMap<_, _> =
         props.as_object().into_iter().flatten().map(|(name, p)| (name.clone(), options_of(p))).collect();
-    let status = &props["Status"]["status"];
+    let complete = complete_options(&props["Status"]["status"]);
+    Ok(Schema { properties, complete, complete_projects: Vec::new() })
+}
+
+fn complete_options(status: &Value) -> Vec<String> {
     let complete_ids: Vec<&Value> = status["groups"]
         .as_array()
         .into_iter()
@@ -465,14 +473,13 @@ fn parse_schema(raw: &Value) -> Result<Schema> {
         .filter(|g| g["name"] == "Complete")
         .flat_map(|g| g["option_ids"].as_array().into_iter().flatten())
         .collect();
-    let complete = status["options"]
+    status["options"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|o| complete_ids.contains(&&o["id"]))
         .filter_map(|o| o["name"].as_str().map(String::from))
-        .collect();
-    Ok(Schema { properties, complete })
+        .collect()
 }
 
 fn parse_project(raw: &Value) -> Result<Project> {

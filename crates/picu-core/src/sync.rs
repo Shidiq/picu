@@ -92,6 +92,8 @@ pub struct Engine {
     api: Client,
     timing: Timing,
     status: watch::Sender<Status>,
+    /// Bumped whenever a sync may have changed what the UI shows.
+    changes: watch::Sender<u64>,
     /// Consecutive failed rounds of the run loop.
     failures: u32,
     /// Held for the engine's lifetime: two engines on one outbox could create duplicates.
@@ -107,7 +109,8 @@ impl Engine {
         })?;
         let store = Store::open(path)?;
         let status = watch::Sender::new(Status::Synced);
-        let mut engine = Engine { store, api, timing, status, failures: 0, _lock: lock };
+        let mut engine =
+            Engine { store, api, timing, status, changes: watch::Sender::new(0), failures: 0, _lock: lock };
         engine.publish(None)?;
         Ok(engine)
     }
@@ -116,12 +119,17 @@ impl Engine {
         self.status.subscribe()
     }
 
+    pub fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.subscribe()
+    }
+
     /// Sends every queued change that is due. Stops early when nothing more can get through.
     pub async fn push(&mut self) -> Result<()> {
         while let Some(entry) = self.store.next_entry(now_ms())? {
             let error = match self.push_entry(&entry).await {
                 Ok(()) => {
                     self.publish(None)?;
+                    self.changed();
                     continue;
                 }
                 Err(SyncError::Api(error)) => error,
@@ -274,6 +282,7 @@ impl Engine {
         let schema = self.cached_schema().await?;
         let projects = self.api.projects().await?;
         self.store.replace_projects(&projects)?;
+        self.changed();
 
         let cursor: Option<DateTime<Utc>> = self.store.meta("pull_cursor")?;
         let filter = cursor.map(|at| {
@@ -300,6 +309,7 @@ impl Engine {
         loop {
             let batch = self.api.tasks(schema, filter.clone(), cursor.as_deref()).await?;
             self.store.apply_query(&batch.pages, self.timing.grace)?;
+            self.changed();
             all.extend(batch.pages);
             if batch.next.is_none() {
                 return Ok(all);
@@ -334,6 +344,7 @@ impl Engine {
             if let Some(reason) = gone {
                 self.store.hide(task_id, reason)?;
             }
+            self.changed();
         }
         Ok(())
     }
@@ -389,6 +400,10 @@ impl Engine {
                 () = tokio::time::sleep(wait), if !halted => {}
             }
         }
+    }
+
+    fn changed(&self) {
+        self.changes.send_modify(|n| *n += 1);
     }
 
     fn publish(&mut self, trouble: Option<&SyncError>) -> Result<()> {

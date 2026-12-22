@@ -1,0 +1,120 @@
+:root {
+  color-scheme: light dark;
+  /* One accent. Red and amber are reserved for priority and overdue. */
+  --bg: light-dark(#fffefc, #1d1c1a);
+  --side: light-dark(#f5f3ee, #252422);
+  --hover: light-dark(#efece5, #2e2c29);
+  --line: light-dark(#e6e2d9, #383631);
+  --text: light-dark(#24221f, #eceae5);
+  --muted: light-dark(#6a665e, #a5a097);
+  --accent: light-dark(#17695f, #63bfb0);
+  --on-accent: light-dark(#ffffff, #10201d);
+  --high: light-dark(#bb3319, #f08a72);
+  --medium: light-dark(#9a5b00, #dba545);
+  --low: light-dark(#3868a8, #86b0e8);
+  font: 13.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: none;
+  border: 0;
+  padding: 0;
+  text-align: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+input,
+textarea,
+select {
+  width: 100%;
+  padding: 6px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+textarea {
+  resize: vertical;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.button {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.button:hover {
+  background: var(--hover);
+}
+
+.button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+dialog {
+  width: min(480px, calc(100vw - 32px));
+  max-height: calc(100vh - 120px);
+  margin-top: 72px;
+  padding: 0;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  /* The only elevated surface in the app. */
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.22);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.12);
+}
+
+kbd {
+  font: inherit;
+  color: var(--muted);
+}

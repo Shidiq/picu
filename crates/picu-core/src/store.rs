@@ -4,13 +4,14 @@
 //! overlaid with its queued outbox patches, in order. Remote updates only replace `base`,
 //! so they can never drop a local change that has not been sent.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -75,7 +76,8 @@ pub enum StoreError {
 
 type Result<T, E = StoreError> = std::result::Result<T, E>;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(tag = "kind", content = "arg", rename_all = "snake_case")]
 pub enum View {
     Inbox,
     /// Active tasks due today or earlier.
@@ -88,6 +90,16 @@ pub enum View {
     /// Completed in the last 7 days.
     Completed,
     Search(String),
+}
+
+/// Active tasks per view, for the sidebar.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Counts {
+    pub inbox: u32,
+    pub today: u32,
+    pub upcoming: u32,
+    pub waiting: u32,
+    pub projects: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -106,6 +118,8 @@ pub struct Problem {
     pub task_id: String,
     pub title: String,
     pub reason: String,
+    /// The task never reached Notion, so giving up the change deletes it.
+    pub is_new: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -185,21 +199,43 @@ impl Store {
         Ok(id)
     }
 
-    /// Applies `change` and queues only the fields it altered. Returns the previous fields.
-    pub fn edit(&mut self, id: &str, change: impl FnOnce(&mut Fields)) -> Result<Fields> {
+    /// Applies `change` and queues only the fields it altered. Returns the patch that undoes it.
+    pub fn edit(&mut self, id: &str, change: impl FnOnce(&mut Fields)) -> Result<Patch> {
+        self.write(|tx| edit(tx, id, change))
+    }
+
+    /// Edits several tasks, all or none. Returns the undo patch of each.
+    pub fn edit_all(&mut self, ids: &[String], change: impl Fn(&mut Fields)) -> Result<Vec<Patch>> {
+        self.write(|tx| ids.iter().map(|id| edit(tx, id, &change)).collect())
+    }
+
+    /// Applies undo patches, all or none.
+    pub fn apply(&mut self, patches: &[(String, Patch)]) -> Result<()> {
         self.write(|tx| {
-            let before = fields_of(tx, id)?;
-            let mut after = before.clone();
-            change(&mut after);
-            if after.title.trim().is_empty() && !before.title.trim().is_empty() {
-                return Err(StoreError::EmptyTitle);
+            for (id, patch) in patches {
+                let restored = fields_of(tx, id)?.overlay(patch)?;
+                edit(tx, id, |f| *f = restored)?;
             }
-            let patch = before.diff(&after);
-            if !patch.is_empty() {
-                queue_update(tx, id, &patch)?;
-                rebase(tx, id, now_ms())?;
-            }
-            Ok(before)
+            Ok(())
+        })
+    }
+
+    /// Gives up on a change Notion refused. A task that never reached Notion is deleted with it.
+    pub fn drop_failed(&mut self, id: &str) -> Result<()> {
+        self.write(|tx| {
+            let op: Option<String> = tx
+                .query_row("SELECT op FROM outbox WHERE task_id = ?1 AND failed IS NOT NULL", [id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            match op.as_deref() {
+                None => return Ok(()),
+                Some("create") => tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?,
+                Some(_) => {
+                    tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND failed IS NOT NULL", [id])?
+                }
+            };
+            if op.as_deref() == Some("create") { Ok(()) } else { rebase(tx, id, now_ms()) }
         })
     }
 
@@ -252,38 +288,20 @@ impl Store {
     pub fn view(&self, view: &View, today: NaiveDate) -> Result<Vec<Task>> {
         let schema = self.schema()?;
         let projects = self.projects()?;
-        let needle = match view {
-            View::Search(q) => q.trim().to_lowercase(),
-            _ => String::new(),
-        };
-        let week_ago = now_ms() - 7 * 24 * 3600 * 1000;
-        let week_ahead = today + Days::new(7);
-        let mut tasks = Vec::new();
-        let mut stmt = self.conn.prepare_cached(&format!("{SELECT_TASK} WHERE hidden IS NULL"))?;
-        for row in stmt.query_map([], read_row)? {
-            let task = row?.into_task(&schema)?;
-            let f = &task.fields;
-            let due = f.due.as_ref().and_then(|d| d.local()).map(|(date, _)| date);
-            let active = !task.complete;
-            let keep = match view {
-                View::Inbox => active && f.projects.is_empty(),
-                View::Today => active && due.is_some_and(|d| d <= today),
-                View::Upcoming => active && due.is_some_and(|d| d > today && d <= week_ahead),
-                View::Waiting => active && f.status.as_deref() == Some("Waiting for"),
-                View::Project(id) => active && f.projects.contains(id),
-                View::Completed => task.complete && task.completed_at.is_some_and(|t| t >= week_ago),
-                View::Search(_) => {
-                    let hit = |s: &str| s.to_lowercase().contains(&needle);
-                    !needle.is_empty()
-                        && (hit(&f.title)
-                            || hit(&f.note)
-                            || f.tags.iter().any(|t| hit(t))
-                            || projects.iter().any(|p| f.projects.contains(&p.id) && hit(&p.name)))
-                }
-            };
-            if keep {
-                tasks.push(task);
-            }
+        let mut tasks = self.visible(&schema)?;
+        if let View::Search(query) = view {
+            let needle = query.trim().to_lowercase();
+            let hit = |s: &str| s.to_lowercase().contains(&needle);
+            let named: Vec<&str> = projects.iter().filter(|p| hit(&p.name)).map(|p| p.id.as_str()).collect();
+            tasks.retain(|Task { fields: f, .. }| {
+                !needle.is_empty()
+                    && (hit(&f.title)
+                        || hit(&f.note)
+                        || f.tags.iter().any(|t| hit(t))
+                        || f.projects.iter().any(|id| named.contains(&id.as_str())))
+            });
+        } else {
+            tasks.retain(|task| shows(view, task, today));
         }
         let priorities = schema.properties.get("Prioritas").cloned().unwrap_or_default();
         let rank = |t: &Task| {
@@ -298,6 +316,26 @@ impl Store {
             }),
         }
         Ok(tasks)
+    }
+
+    pub fn counts(&self, today: NaiveDate) -> Result<Counts> {
+        let mut counts = Counts::default();
+        for task in self.visible(&self.schema()?)?.iter().filter(|t| !t.complete) {
+            counts.inbox += u32::from(shows(&View::Inbox, task, today));
+            counts.today += u32::from(shows(&View::Today, task, today));
+            counts.upcoming += u32::from(shows(&View::Upcoming, task, today));
+            counts.waiting += u32::from(shows(&View::Waiting, task, today));
+            for project in &task.fields.projects {
+                *counts.projects.entry(project.clone()).or_default() += 1;
+            }
+        }
+        Ok(counts)
+    }
+
+    fn visible(&self, schema: &Schema) -> Result<Vec<Task>> {
+        let mut stmt = self.conn.prepare_cached(&format!("{SELECT_TASK} WHERE hidden IS NULL"))?;
+        let rows = stmt.query_map([], read_row)?;
+        rows.map(|row| row?.into_task(schema)).collect()
     }
 
     pub fn projects(&self) -> Result<Vec<Project>> {
@@ -334,11 +372,12 @@ impl Store {
 
     pub fn problems(&self) -> Result<Vec<Problem>> {
         let mut stmt = self.conn.prepare(
-            "SELECT o.task_id, json_extract(t.fields, '$.title'), o.failed
+            "SELECT o.task_id, json_extract(t.fields, '$.title'), o.failed, o.op = 'create'
              FROM outbox o JOIN tasks t ON t.id = o.task_id WHERE o.failed IS NOT NULL ORDER BY o.seq",
         )?;
-        let rows =
-            stmt.query_map([], |r| Ok(Problem { task_id: r.get(0)?, title: r.get(1)?, reason: r.get(2)? }))?;
+        let rows = stmt.query_map([], |r| {
+            Ok(Problem { task_id: r.get(0)?, title: r.get(1)?, reason: r.get(2)?, is_new: r.get(3)? })
+        })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
@@ -559,6 +598,25 @@ impl Store {
 
 const SELECT_TASK: &str = "SELECT id, page_id, client_id, url, fields, completed_at, created_at FROM tasks";
 
+/// Search is matched separately because it needs project names.
+fn shows(view: &View, task: &Task, today: NaiveDate) -> bool {
+    let f = &task.fields;
+    let due = f.due.as_ref().and_then(|d| d.local()).map(|(date, _)| date);
+    let active = !task.complete;
+    match view {
+        View::Inbox => active && f.projects.is_empty(),
+        View::Today => active && due.is_some_and(|d| d <= today),
+        View::Upcoming => active && due.is_some_and(|d| d > today && d <= today + Days::new(7)),
+        View::Waiting => active && f.status.as_deref() == Some("Waiting for"),
+        View::Project(id) => active && f.projects.contains(id),
+        View::Completed => {
+            let week_ago = now_ms() - 7 * 24 * 3600 * 1000;
+            task.complete && task.completed_at.is_some_and(|t| t >= week_ago)
+        }
+        View::Search(_) => false,
+    }
+}
+
 struct TaskRow {
     id: String,
     page_id: Option<String>,
@@ -611,6 +669,21 @@ fn fields_of(tx: &Transaction, id: &str) -> Result<Fields> {
         .optional()?
         .ok_or(StoreError::NoSuchTask)?;
     Ok(serde_json::from_str(&json)?)
+}
+
+fn edit(tx: &Transaction, id: &str, change: impl FnOnce(&mut Fields)) -> Result<Patch> {
+    let before = fields_of(tx, id)?;
+    let mut after = before.clone();
+    change(&mut after);
+    if after.title.trim().is_empty() && !before.title.trim().is_empty() {
+        return Err(StoreError::EmptyTitle);
+    }
+    let patch = before.diff(&after);
+    if !patch.is_empty() {
+        queue_update(tx, id, &patch)?;
+        rebase(tx, id, now_ms())?;
+    }
+    Ok(after.diff(&before))
 }
 
 fn enqueue(tx: &Transaction, id: &str, op: &str, patch: &Patch) -> Result<()> {

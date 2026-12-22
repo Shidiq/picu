@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/picu-core", "crates/picu-cli"]
+members = ["crates/picu-core", "crates/picu-cli", "src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,8 @@ serde_json = "=1.0.157"
 thiserror = "=2.0.21"
 tokio = { version = "=1.55.0", features = ["macros", "rt", "sync", "time"] }
 uuid = { version = "=1.29.3", features = ["v4"] }
+tauri = "=2.13.1"
+tauri-build = "=2.8.1"
 wiremock = "=0.6.5"
 
 [workspace.lints.clippy]

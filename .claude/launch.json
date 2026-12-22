@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "ui", "runtimeExecutable": "corepack", "runtimeArgs": ["pnpm", "dev"], "port": 1420 },
+    {
+      "name": "core",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": ["-c", "PICU_DB=${PICU_DB:-dev/ui.db} exec cargo run -q --example serve"],
+      "port": 1421
+    }
+  ]
+}

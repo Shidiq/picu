@@ -1,0 +1,293 @@
+//! Everything a UI can ask for, as one serializable command set over the local store.
+
+use chrono::{Local, NaiveDate, NaiveTime};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::model::{Fields, Patch, Task};
+use crate::store::{Store, StoreError, View};
+use crate::sync::Signal;
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum Command {
+    /// Counts, projects and schema options.
+    Sidebar,
+    View {
+        view: View,
+    },
+    /// `view` supplies the project or date a task added there should get.
+    Add {
+        title: String,
+        view: View,
+    },
+    Complete {
+        id: String,
+    },
+    Reopen {
+        id: String,
+    },
+    Reschedule {
+        ids: Vec<String>,
+        date: Option<NaiveDate>,
+        time: Option<String>,
+    },
+    Move {
+        id: String,
+        project: Option<String>,
+    },
+    Prioritize {
+        id: String,
+        priority: Option<String>,
+    },
+    /// Only the fields that are present change, so an open form cannot revert newer values from Notion.
+    Update {
+        id: String,
+        title: Option<String>,
+        note: Option<String>,
+        status: Option<String>,
+        tags: Option<Vec<String>>,
+    },
+    Undo,
+    /// Refused changes and the conflict log.
+    Details,
+    DropFailed {
+        id: String,
+    },
+    Retry,
+    Refresh,
+}
+
+impl Command {
+    /// What the sync engine should hear once the command succeeded.
+    pub fn signal(&self) -> Option<Signal> {
+        match self {
+            Command::Sidebar | Command::View { .. } | Command::Details => None,
+            Command::Retry => Some(Signal::Retry),
+            Command::Refresh => Some(Signal::Focused),
+            _ => Some(Signal::Changed),
+        }
+    }
+}
+
+enum Undo {
+    Created(String),
+    Edited(Vec<(String, Patch)>),
+}
+
+/// A task as a list row: dates are already in the system time zone.
+#[derive(Serialize)]
+struct Row {
+    #[serde(flatten)]
+    task: Task,
+    date: Option<NaiveDate>,
+    time: Option<String>,
+}
+
+pub struct App {
+    store: Store,
+    undo: Vec<(String, Undo)>,
+}
+
+impl App {
+    pub fn new(store: Store) -> Self {
+        App { store, undo: Vec::new() }
+    }
+
+    pub fn run(&mut self, command: Command) -> Result<Value, StoreError> {
+        let today = Local::now().date_naive();
+        match command {
+            Command::Sidebar => {
+                let schema = self.store.schema()?;
+                let counts = self.store.counts(today)?;
+                let projects: Vec<Value> = self
+                    .store
+                    .projects()?
+                    .into_iter()
+                    .map(|p| {
+                        json!({
+                            "id": p.id, "name": p.name, "area": p.is_area(),
+                            "complete": p.status.is_some_and(|s| schema.complete_projects.contains(&s)),
+                            "count": counts.projects.get(&p.id).unwrap_or(&0),
+                        })
+                    })
+                    .collect();
+                let options = |name: &str| schema.properties.get(name).cloned().unwrap_or_default();
+                return Ok(json!({
+                    "today": today, "counts": counts, "projects": projects,
+                    "statuses": options("Status"), "priorities": options("Prioritas"), "tags": options("Tags"),
+                }));
+            }
+            Command::View { view } => {
+                let rows: Vec<Row> = self.store.view(&view, today)?.into_iter().map(row).collect();
+                return Ok(json!(rows));
+            }
+            Command::Add { title, view } => {
+                let mut fields = Fields::new(&title);
+                match view {
+                    View::Today => fields.reschedule(Some(today), None),
+                    View::Waiting => fields.status = Some("Waiting for".into()),
+                    View::Project(id) => fields.projects = vec![id],
+                    _ => {}
+                }
+                let id = self.store.create(fields)?;
+                self.remember(format!("Ditambahkan: {}", title.trim()), Undo::Created(id.clone()));
+                return Ok(json!(id));
+            }
+            Command::Complete { id } => self.edit("Selesai", id, Fields::complete)?,
+            Command::Reopen { id } => self.edit("Dibuka lagi", id, Fields::reopen)?,
+            Command::Reschedule { ids, date, time } => {
+                let time = time.and_then(|t| NaiveTime::parse_from_str(&t, "%H:%M").ok());
+                let patches = self.store.edit_all(&ids, |f| f.reschedule(date, time))?;
+                let label = match ids.as_slice() {
+                    [id] => format!("Dijadwalkan ulang: {}", self.title(id)?),
+                    many => format!("{} task dijadwalkan ulang", many.len()),
+                };
+                self.remember_edits(label, ids.into_iter().zip(patches).collect());
+            }
+            Command::Move { id, project } => {
+                self.edit("Dipindahkan", id, |f| f.projects = project.into_iter().collect())?;
+            }
+            Command::Prioritize { id, priority } => {
+                self.edit("Prioritas diubah", id, |f| f.priority = priority)?;
+            }
+            Command::Update { id, title, note, status, tags } => {
+                let schema = self.store.schema()?;
+                self.edit("Diubah", id, |f| {
+                    f.title = title.map_or_else(|| f.title.clone(), |t| t.trim().to_owned());
+                    f.note = note.unwrap_or_else(|| f.note.clone());
+                    f.tags = tags.unwrap_or_else(|| f.tags.clone());
+                    if status.is_some() && f.status != status {
+                        f.status = status;
+                        // `Done` the checkbox always follows `Done` the status.
+                        f.done = f.status.as_deref() == Some("Done");
+                        if !schema.is_complete(f) {
+                            f.set_due(f.due.clone());
+                        }
+                    }
+                })?;
+            }
+            Command::Undo => {
+                let Some((label, step)) = self.undo.pop() else { return Ok(Value::Null) };
+                match step {
+                    Undo::Created(id) => self.store.discard_created(&id)?,
+                    Undo::Edited(patches) => self.store.apply(&patches)?,
+                }
+                return Ok(json!(label));
+            }
+            Command::Details => {
+                return Ok(json!({
+                    "problems": self.store.problems()?, "conflicts": self.store.conflicts()?,
+                }));
+            }
+            Command::DropFailed { id } => self.store.drop_failed(&id)?,
+            Command::Retry | Command::Refresh => {}
+        }
+        Ok(Value::Null)
+    }
+
+    fn edit(&mut self, verb: &str, id: String, change: impl FnOnce(&mut Fields)) -> Result<(), StoreError> {
+        let patch = self.store.edit(&id, change)?;
+        let label = format!("{verb}: {}", self.title(&id)?);
+        self.remember_edits(label, vec![(id, patch)]);
+        Ok(())
+    }
+
+    fn title(&self, id: &str) -> Result<String, StoreError> {
+        Ok(self.store.task(id)?.ok_or(StoreError::NoSuchTask)?.fields.title)
+    }
+
+    fn remember_edits(&mut self, label: String, patches: Vec<(String, Patch)>) {
+        if patches.iter().any(|(_, patch)| !patch.is_empty()) {
+            self.remember(label, Undo::Edited(patches));
+        }
+    }
+
+    fn remember(&mut self, label: String, step: Undo) {
+        self.undo.push((label, step));
+        if self.undo.len() > 100 {
+            self.undo.remove(0);
+        }
+    }
+}
+
+fn row(task: Task) -> Row {
+    let due = task.fields.due.as_ref().and_then(|d| d.local());
+    Row {
+        date: due.map(|(date, _)| date),
+        time: due.and_then(|(_, time)| time).map(|t| t.format("%H:%M").to_string()),
+        task,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> (App, std::path::PathBuf) {
+        let path = std::env::temp_dir().join(format!("picu-app-{}.db", uuid::Uuid::new_v4()));
+        (App::new(Store::open(&path).unwrap()), path)
+    }
+
+    fn call(app: &mut App, command: Value) -> Value {
+        app.run(serde_json::from_value(command).unwrap()).unwrap()
+    }
+
+    fn view(app: &mut App, kind: &str) -> Vec<Value> {
+        call(app, json!({ "cmd": "view", "view": { "kind": kind } })).as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn every_action_can_be_undone() {
+        let (mut app, path) = app();
+        let id = call(&mut app, json!({ "cmd": "add", "title": "a", "view": { "kind": "inbox" } }));
+        let original = view(&mut app, "inbox");
+        for command in [
+            json!({ "cmd": "complete", "id": id }),
+            json!({ "cmd": "reschedule", "ids": [id], "date": "2030-01-01", "time": "14:00" }),
+            json!({ "cmd": "move", "id": id, "project": "p1" }),
+            json!({ "cmd": "prioritize", "id": id, "priority": "Tinggi" }),
+            json!({ "cmd": "update", "id": id, "title": "b", "note": "n", "status": "Waiting for", "tags": ["x"] }),
+        ] {
+            call(&mut app, command.clone());
+            assert_ne!(view(&mut app, "inbox"), original, "{command}");
+            assert!(call(&mut app, json!({ "cmd": "undo" })).is_string());
+            assert_eq!(view(&mut app, "inbox"), original, "{command}");
+        }
+        call(&mut app, json!({ "cmd": "undo" }));
+        assert_eq!(view(&mut app, "inbox"), Vec::<Value>::new());
+        assert_eq!(call(&mut app, json!({ "cmd": "undo" })), Value::Null);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn bulk_reschedule_is_one_undo_step() {
+        let (mut app, path) = app();
+        let ids: Vec<Value> = (0..3)
+            .map(|i| {
+                call(&mut app, json!({ "cmd": "add", "title": format!("{i}"), "view": { "kind": "today" } }))
+            })
+            .collect();
+        assert_eq!(view(&mut app, "today").len(), 3);
+        call(&mut app, json!({ "cmd": "reschedule", "ids": ids, "date": null, "time": null }));
+        assert_eq!(view(&mut app, "today").len(), 0);
+        call(&mut app, json!({ "cmd": "undo" }));
+        assert_eq!(view(&mut app, "today").len(), 3);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn status_edits_keep_the_done_checkbox_consistent() {
+        let (mut app, path) = app();
+        let id = call(&mut app, json!({ "cmd": "add", "title": "a", "view": { "kind": "inbox" } }));
+        let set = |app: &mut App, status: &str| {
+            call(app, json!({ "cmd": "update", "id": id, "status": status }));
+            app.store.task(id.as_str().unwrap()).unwrap().unwrap().fields
+        };
+        assert!(set(&mut app, "Done").done);
+        let delegated = set(&mut app, "Delegate");
+        assert!(!delegated.done && delegated.status.as_deref() == Some("Delegate"));
+        assert!(!set(&mut app, "In progress").done);
+        std::fs::remove_file(path).unwrap();
+    }
+}

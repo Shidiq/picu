@@ -516,3 +516,22 @@ async fn edit_recovers_an_update_that_failed_after_an_uncertain_send() {
         assert_eq!(n.pages[&page_id]["properties"]["Catatan"]["rich_text"][0]["plain_text"], "catatan");
     });
 }
+
+#[tokio::test]
+async fn refused_changes_can_be_given_up() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let id = world.notion(|n| n.add(json!({ "Nama Task": title("asli") })));
+    engine.pull().await.unwrap();
+    store.edit(&id, |f| f.priority = Some("Mendesak".into())).unwrap();
+    let mut odd = Fields::new("baru");
+    odd.priority = Some("Mendesak".into());
+    let new = store.create(odd).unwrap();
+    engine.push().await.unwrap();
+    assert_eq!(store.problems().unwrap().len(), 2);
+    store.drop_failed(&id).unwrap();
+    store.drop_failed(&new).unwrap();
+    assert_eq!((store.pending().unwrap(), store.problems().unwrap().len()), (0, 0));
+    assert_eq!(store.task(&id).unwrap().unwrap().fields.priority, None);
+    assert_eq!(store.task(&new).unwrap(), None);
+}

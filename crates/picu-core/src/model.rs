@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use chrono::{DateTime, Local, NaiveDate, NaiveTime, SecondsFormat, Utc};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime, SecondsFormat, TimeDelta, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -35,6 +35,29 @@ impl Fields {
             _ => {}
         }
         self.due = due;
+    }
+
+    /// Moves the task to `date`, keeping its time of day and duration unless `time` replaces them.
+    pub fn reschedule(&mut self, date: Option<NaiveDate>, time: Option<NaiveTime>) {
+        let Some(date) = date else { return self.set_due(None) };
+        let old = self.due.as_ref().and_then(|d| Some((d.local()?, d.end.clone())));
+        let kept_time = old.as_ref().and_then(|((_, time), _)| *time);
+        let start = Due::at(date, time.or(kept_time));
+        let end = old.and_then(|((old_date, old_time), end)| {
+            let (end_date, end_time) = Due { start: end?, end: None }.local()?;
+            let span = end_date.and_time(end_time?) - old_date.and_time(old_time?);
+            let (new_date, new_time) = start.local()?;
+            let new_end = new_date.and_time(new_time?) + span;
+            Some(Due::at(new_end.date(), Some(new_end.time())).start)
+        });
+        let end = end.or_else(|| {
+            // An all-day range moves as a whole.
+            let due = self.due.as_ref()?;
+            let from: NaiveDate = due.start.parse().ok()?;
+            let to: NaiveDate = due.end.as_ref()?.parse().ok()?;
+            time.is_none().then(|| (date + (to - from)).to_string())
+        });
+        self.set_due(Some(Due { end, ..start }));
     }
 
     pub fn complete(&mut self) {
@@ -82,6 +105,17 @@ impl Due {
 
     pub fn on(date: NaiveDate) -> Self {
         Due { start: date.to_string(), end: None }
+    }
+
+    /// A local date, with a local time if given. A time skipped by a clock change moves on an hour.
+    pub fn at(date: NaiveDate, time: Option<NaiveTime>) -> Self {
+        let Some(time) = time else { return Due::on(date) };
+        let local = date.and_time(time);
+        let at = local
+            .and_local_timezone(Local)
+            .earliest()
+            .or_else(|| (local + TimeDelta::hours(1)).and_local_timezone(Local).earliest());
+        at.map_or_else(|| Due::on(date), |at| Due::new(&at.to_rfc3339(), None))
     }
 
     /// Date and optional time in the system time zone.
@@ -138,6 +172,9 @@ pub struct Schema {
     pub properties: BTreeMap<String, Vec<String>>,
     /// Status options in the Complete group.
     pub complete: Vec<String>,
+    /// The same for the Project Tracker.
+    #[serde(default)]
+    pub complete_projects: Vec<String>,
 }
 
 impl Default for Schema {
@@ -146,6 +183,7 @@ impl Default for Schema {
         Schema {
             properties: BTreeMap::new(),
             complete: ["Done", "Delegate", "Decluter"].map(String::from).to_vec(),
+            complete_projects: ["Done", "Decluter"].map(String::from).to_vec(),
         }
     }
 }
@@ -184,6 +222,32 @@ mod tests {
             f.set_due(None);
             assert_eq!(f.status.as_deref(), Some(keep));
         }
+    }
+
+    #[test]
+    fn rescheduling_keeps_time_and_duration() {
+        let day = |s: &str| Some(s.parse::<NaiveDate>().unwrap());
+        let time = |s: &str| Some(s.parse::<NaiveTime>().unwrap());
+        let mut f = Fields::new("x");
+        f.reschedule(day("2026-12-31"), None);
+        assert_eq!(f.due, Some(Due::new("2026-12-31", None)));
+        assert_eq!(f.status.as_deref(), Some("Backlog"));
+        f.reschedule(day("2026-12-31"), time("14:00:00"));
+        f.reschedule(day("2027-01-02"), None);
+        assert_eq!(f.due.as_ref().unwrap().local(), Some((day("2027-01-02").unwrap(), time("14:00:00"))));
+
+        let start = Due::at(day("2026-12-31").unwrap(), time("23:30:00")).start;
+        let end = Due::at(day("2027-01-01").unwrap(), time("00:30:00")).start;
+        f.due = Some(Due { start, end: Some(end) });
+        f.reschedule(day("2027-02-01"), time("09:00:00"));
+        let due = f.due.clone().unwrap();
+        assert_eq!(due.end, Some(Due::at(day("2027-02-01").unwrap(), time("10:00:00")).start));
+
+        f.due = Some(Due::new("2026-12-30", Some("2027-01-02")));
+        f.reschedule(day("2027-01-10"), None);
+        assert_eq!(f.due, Some(Due::new("2027-01-10", Some("2027-01-13"))));
+        f.reschedule(None, None);
+        assert_eq!((f.due.clone(), f.status.as_deref()), (None, Some("Not started")));
     }
 
     #[test]

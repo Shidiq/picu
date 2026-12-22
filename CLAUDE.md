@@ -15,15 +15,17 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 ## Status
 
-Phases 0 and 1 done: API verified, `picu-core` and a developer CLI work against the test databases.
-Next: phase 2 (main window). Parser is phase 3, recurrence phase 4.
+Phases 0 to 2 done: API verified, sync core, and the main window work against the test databases.
+Next: phase 3 (Quick Add, parser, menu bar, notifications). Recurrence, signing and packaging are phase 4.
 
 ## Architecture
 
 - `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
   `notion` (HTTP, error classification, property mapping), `sync` (engine and run loop). No Tauri dependency.
-- `crates/picu-cli`: developer CLI. Reads the token through `/usr/bin/security`, so rebuilds never prompt.
-- Planned: Tauri 2 shell and a Svelte 5 + TypeScript UI that only calls commands and listens to events.
+- `picu-core::app`: every UI action as one serializable `Command`, plus the undo stack.
+- `crates/picu-cli`: developer CLI. The token is read through `/usr/bin/security` until builds are signed (phase 4).
+- `src-tauri`: the shell. One `call` command, events `status`, `changed` and `undo`, and a thread for the engine.
+- `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
 
 Invariants to keep:
 
@@ -33,6 +35,9 @@ Invariants to keep:
 - `Timing::settle` must stay well above the request timeout.
 - One engine per database (file lock), one request at a time.
 - A task is hidden only after a direct read of its page confirms it is gone.
+- In the UI, `view` changes together with its rows, never before them, and dialogs close synchronously:
+  a key pressed right after Enter must not be lost.
+- Edit > Undo in the menu bar is ours. The built-in item swallows Cmd+Z.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
 ## Notion facts verified on 2026-12-22 (`Notion-Version: 2026-12-01`)
@@ -54,6 +59,9 @@ without a prompt, and a build without that identity is refused. No Apple Develop
 ## Commands
 
 - Tests and lint: `cargo test`, `cargo clippy --all-targets`, `cargo fmt`
+- UI checks: `corepack pnpm check`, `corepack pnpm test` (pnpm is not installed globally)
+- Build the app: `corepack pnpm tauri build`, result in `target/release/bundle/macos/Picu.app`
+- UI in a browser on a database copy: `PICU_DB=dev/ui.db cargo run --example serve` and `corepack pnpm dev`
 - Try the core: `cargo run -p picu-cli` prints the usage
 - Force quit test on the test database: `dev/kill_test.sh 100`
 - Local latency: `cargo run --release --example perf`
@@ -64,3 +72,4 @@ without a prompt, and a build without that identity is refused. No Apple Develop
 - Re-run the API proof: `python3 dev/notion_probe.py prove`
 
 Test database IDs are in `dev/test-ids.json` (not committed).
+The app reads the same IDs from `~/Library/Application Support/id.picu.desktop/config.json`, next to `picu.db`.

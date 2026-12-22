@@ -8,3 +8,4 @@ dist/
 *.db-wal
 dev/test-ids.json
 dev/*.lock
+src-tauri/gen/

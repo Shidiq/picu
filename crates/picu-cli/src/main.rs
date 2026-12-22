@@ -2,7 +2,6 @@
 
 use std::error::Error;
 use std::path::PathBuf;
-use std::process::Command;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDate, NaiveDateTime};
@@ -124,14 +123,7 @@ async fn sync(store: &Store) -> Res {
 }
 
 fn engine() -> Res<Engine> {
-    // Apple's own tool reads the item, so rebuilding this binary never triggers a Keychain prompt.
-    let out = Command::new("/usr/bin/security")
-        .args(["find-generic-password", "-s", "picu-notion", "-a", "notion", "-w"])
-        .output()?;
-    if !out.status.success() {
-        return Err("Token belum ada di Keychain (service picu-notion, account notion)".into());
-    }
-    let token = String::from_utf8(out.stdout)?.trim().to_owned();
+    let token = picu_core::keychain::token()?;
     let ids: serde_json::Value = serde_json::from_str(&std::fs::read_to_string("dev/test-ids.json")?)?;
     let id = |key: &str| ids[key].as_str().map(String::from).ok_or(format!("dev/test-ids.json: {key}?"));
     let client = Client::new(Config::new(token, id("tasks")?, id("projects")?))?;
