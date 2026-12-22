@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Phase 5: checks on the production databases. Nothing here writes to Notion.
+"""Phase 5: moving to the production databases. Only `add-properties` writes to Notion.
 
   python3 dev/production.py compare [ids.json]    pull with Picu's read-only mode into a temporary
                                                   database, read the same rows independently, compare
+  python3 dev/production.py backup [ids.json]     save the schema and every row of both databases as JSON
+  python3 dev/production.py add-properties [ids.json]
+                                                  add the empty text properties Client ID and Recurrence to
+                                                  the tasks, after checking today's backup against Notion
 
 Prints counts and field names only, never the content of a task.
 """
@@ -13,6 +17,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -20,6 +25,8 @@ from pathlib import Path
 import notion_probe as notion
 
 ROOT = Path(__file__).resolve().parent.parent
+BACKUPS = Path.home() / "Library/Application Support/id.picu.desktop/backup"
+NEW = ("Client ID", "Recurrence")
 FIELDS = {"title": ("Nama Task", "title"), "status": ("Status", "status"), "done": ("Done", "checkbox"),
           "due": ("Due Date", "date"), "priority": ("Prioritas", "select"), "projects": ("Project", "relation"),
           "tags": ("Tags", "multi_select"), "note": ("Catatan", "rich_text")}
@@ -38,6 +45,69 @@ def rows(ds):
         cursor = res.get("next_cursor")
         if not cursor:
             return schema, found
+
+
+def snapshot(ds):
+    """The data source and all its rows, with long relations completed."""
+    source = notion.api("GET", f"data_sources/{ds}")
+    _, found = rows(ds)
+    for row in found:
+        for prop in row["properties"].values():
+            if prop["type"] == "relation" and prop.get("has_more"):
+                prop["relation"], prop["has_more"] = relation(row["id"], prop["id"]), False
+    return {"data_source": source, "rows": found}
+
+
+def relation(page, prop):
+    items, cursor = [], None
+    while True:
+        res = notion.api("GET", f"pages/{page}/properties/{prop}", None, {"start_cursor": cursor} if cursor else None)
+        items += [i["relation"] for i in res["results"]]
+        cursor = res.get("next_cursor")
+        if not cursor:
+            return items
+
+
+def content(shot):
+    """What must stay the same: every property except the new ones, by row."""
+    keep = lambda props: {k: v for k, v in props.items() if k not in NEW}
+    return (keep(shot["data_source"]["properties"]),
+            {r["id"]: (r["last_edited_time"], keep(r["properties"])) for r in shot["rows"]})
+
+
+def backup(ids_file):
+    ids = json.loads(Path(ids_file).read_text())
+    BACKUPS.mkdir(mode=0o700, exist_ok=True)
+    for name in ("tasks", "projects"):
+        shot = snapshot(ids[name])
+        file = BACKUPS / f"{name}-{ids[name][:8]}-{datetime.now():%Y-%m-%d-%H%M%S}.json"
+        with open(file, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
+            json.dump(shot, out, ensure_ascii=False, indent=1)
+        if json.loads(file.read_text()) != shot:
+            sys.exit(f"STOP  {file} does not read back the same")
+        print(f"ok    {len(shot['rows'])} rows of {name} in {file.name} ({file.stat().st_size // 1024} KB)")
+
+
+def add_properties(ids_file):
+    tasks = json.loads(Path(ids_file).read_text())["tasks"]
+    saved = sorted(BACKUPS.glob(f"tasks-{tasks[:8]}-{date.today()}-*.json"))
+    if not saved:
+        sys.exit("STOP  no backup from today, run `backup` first")
+    before = snapshot(tasks)
+    if any(name in before["data_source"]["properties"] for name in NEW):
+        sys.exit("STOP  a property with one of these names already exists")
+    if content(before) != content(json.loads(saved[-1].read_text())):
+        sys.exit("STOP  Notion changed since the backup, run `backup` again")
+    notion.api("PATCH", f"data_sources/{tasks}", {"properties": {name: {"rich_text": {}} for name in NEW}})
+    time.sleep(3)
+    after = snapshot(tasks)
+    types = {name: after["data_source"]["properties"].get(name, {}).get("type") for name in NEW}
+    print(f"new properties  {types}")
+    filled = sum(bool(r["properties"][name]["rich_text"]) for r in after["rows"] for name in NEW)
+    same = content(after) == content(before)
+    print(f"rows {len(before['rows'])} before, {len(after['rows'])} after; everything else unchanged: {same}; "
+          f"new cells with a value: {filled}")
+    sys.exit(not (same and set(types.values()) == {"rich_text"} and filled == 0))
 
 
 def instant(value):
@@ -128,7 +198,7 @@ def compare(ids_file):
     known = {r["id"] for r in projects}
     print("worth knowing")
     for label, count in {
-        "missing properties": [p for p in ("Client ID", "Recurrence") if p not in schema],
+        "missing properties": [p for p in NEW if p not in schema],
         "notes with formatting or links": sum(not all(map(plain, note(r))) for r in tasks),
         "titles that are empty": sum(not expected(r, "title").strip() for r in tasks),
         "Done ticked but status active": sum(expected(r, "done") for r in active),
@@ -144,9 +214,10 @@ def compare(ids_file):
 
 if __name__ == "__main__":
     command, *args = sys.argv[1:] or ["help"]
-    if command != "compare" or len(args) > 1:
+    commands = {"compare": compare, "backup": backup, "add-properties": add_properties}
+    if command not in commands or len(args) > 1:
         sys.exit(__doc__)
     try:
-        compare(args[0] if args else ROOT / "dev/production-ids.json")
+        commands[command](args[0] if args else ROOT / "dev/production-ids.json")
     except notion.ApiError as err:
         sys.exit(f"FAIL  {err}")

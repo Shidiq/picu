@@ -16,8 +16,10 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 ## Status
 
 Phases 0 to 4 done against the test databases. The app is installed in `/Applications` and in trial use.
-Phase 5 (production) started 2026-12-22, in the order given in `PROMPT.md`: read-only comparison first. The user has not
-yet approved the new properties or any write. The installed app still uses the test databases.
+Phase 5 (production) started 2026-12-22, in the order given in `PROMPT.md`: the read-only comparison matched
+(126 tasks, 48 projects), both databases are backed up in `~/Library/Application Support/id.picu.desktop/backup`, and
+`Client ID` and `Recurrence` exist in the production Task Tracker. The user has not yet approved writing tasks there.
+The installed app still uses the test databases; switching it needs a new `picu.db`, never the test one.
 
 ## Architecture
 
@@ -88,7 +90,7 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 - Run on another data folder: `PICU_DIR=/some/dir target/release/picu` (without a `config.json` it stays local)
 - UI in a browser on a database copy: `PICU_DB=dev/ui.db cargo run --example serve` and `corepack pnpm dev`
 - Try the core: `cargo run -p picu-cli` prints the usage
-- Compare production with Picu, read-only: `python3 dev/production.py compare`. `picu-cli` writes to the test databases
+- Compare production with Picu, read-only: `python3 dev/production.py compare`. Back it up: `… backup`. `picu-cli` writes to the test databases
   only: with any other `PICU_IDS` file, `Config::read_only` refuses everything except reads and queries.
 - Force quit test on the test database: `dev/kill_test.sh 100`
 - Local latency: `cargo run --release --example perf`
