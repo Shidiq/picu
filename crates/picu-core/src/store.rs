@@ -1,0 +1,722 @@
+//! Local SQLite storage. This is the only thing the UI reads and writes.
+//!
+//! Invariant: a task's visible fields are always its last known Notion values (`base`)
+//! overlaid with its queued outbox patches, in order. Remote updates only replace `base`,
+//! so they can never drop a local change that has not been sent.
+
+use std::path::Path;
+use std::time::Duration;
+
+use chrono::{DateTime, Days, NaiveDate, Utc};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use uuid::Uuid;
+
+use crate::model::{Fields, Patch, Project, Schema, Task};
+use crate::notion::RemotePage;
+
+const MIGRATIONS: &[&str] = &["
+CREATE TABLE tasks (
+    id TEXT PRIMARY KEY,
+    page_id TEXT UNIQUE,
+    client_id TEXT,
+    url TEXT,
+    fields TEXT NOT NULL,
+    base TEXT,
+    edited_at TEXT,
+    pushed_at INTEGER NOT NULL DEFAULT 0,
+    completed_at INTEGER,
+    created_at INTEGER NOT NULL,
+    hidden TEXT
+) STRICT;
+CREATE INDEX tasks_client_id ON tasks (client_id);
+CREATE TABLE outbox (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL REFERENCES tasks (id) ON DELETE CASCADE,
+    op TEXT NOT NULL CHECK (op IN ('create', 'update', 'trash')),
+    patch TEXT NOT NULL,
+    sent_at INTEGER,
+    misses INTEGER NOT NULL DEFAULT 0,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    not_before INTEGER NOT NULL DEFAULT 0,
+    failed TEXT
+) STRICT;
+CREATE INDEX outbox_task ON outbox (task_id, seq);
+CREATE TABLE projects (id TEXT PRIMARY KEY, json TEXT NOT NULL) STRICT;
+CREATE TABLE conflicts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    field TEXT NOT NULL,
+    kept TEXT NOT NULL,
+    overwritten TEXT NOT NULL,
+    at INTEGER NOT NULL
+) STRICT;
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
+"];
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("Database lokal bermasalah: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("Data lokal tidak terbaca: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("Judul task tidak boleh kosong")]
+    EmptyTitle,
+    #[error("Task tidak ditemukan")]
+    NoSuchTask,
+    #[error("Hanya task yang dibuat di aplikasi ini yang bisa dibatalkan")]
+    NotCreatedHere,
+    #[error("Database lokal dibuat oleh versi aplikasi yang lebih baru")]
+    TooNew,
+}
+
+type Result<T, E = StoreError> = std::result::Result<T, E>;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum View {
+    Inbox,
+    /// Active tasks due today or earlier.
+    Today,
+    /// Active tasks due in the 7 days after today.
+    Upcoming,
+    Waiting,
+    /// A project or an area; both are Project Tracker rows.
+    Project(String),
+    /// Completed in the last 7 days.
+    Completed,
+    Search(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Conflict {
+    pub task_id: String,
+    pub title: String,
+    pub field: String,
+    pub kept: Value,
+    pub overwritten: Value,
+    pub at: i64,
+}
+
+/// A change Notion refused for good. It stays queued until edited or retried.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Problem {
+    pub task_id: String,
+    pub title: String,
+    pub reason: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Op {
+    Create,
+    Update,
+    Trash,
+}
+
+#[derive(Debug)]
+pub(crate) struct Entry {
+    pub seq: i64,
+    pub task_id: String,
+    pub op: Op,
+    /// Set once a request may have reached Notion: the outcome is unknown until verified.
+    pub sent_at: Option<i64>,
+    pub misses: u32,
+    pub attempts: u32,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+pub(crate) fn now_ms() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let mut conn = Connection::open(path)?;
+        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        // FULL plus fullfsync: a saved task survives power loss, not just a crash.
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        conn.pragma_update(None, "fullfsync", true)?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let pending = MIGRATIONS.get(version as usize..).ok_or(StoreError::TooNew)?;
+        for sql in pending {
+            tx.execute_batch(sql)?;
+        }
+        tx.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
+        tx.commit()?;
+        Ok(Store { conn })
+    }
+
+    fn write<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let out = f(&tx)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    // ---- local changes -------------------------------------------------------------
+
+    /// Saves a new task and queues it for Notion. Returns its ID.
+    pub fn create(&mut self, mut fields: Fields) -> Result<String> {
+        fields.title = fields.title.trim().to_owned();
+        if fields.title.is_empty() {
+            return Err(StoreError::EmptyTitle);
+        }
+        if fields.status.is_none() {
+            fields.set_due(fields.due.clone());
+        }
+        let id = Uuid::new_v4().to_string();
+        self.write(|tx| {
+            tx.execute(
+                "INSERT INTO tasks (id, client_id, fields, created_at) VALUES (?1, ?1, '{}', ?2)",
+                params![id, now_ms()],
+            )?;
+            enqueue(tx, &id, "create", &fields.to_patch())?;
+            rebase(tx, &id, now_ms())
+        })?;
+        Ok(id)
+    }
+
+    /// Applies `change` and queues only the fields it altered. Returns the previous fields.
+    pub fn edit(&mut self, id: &str, change: impl FnOnce(&mut Fields)) -> Result<Fields> {
+        self.write(|tx| {
+            let before = fields_of(tx, id)?;
+            let mut after = before.clone();
+            change(&mut after);
+            if after.title.trim().is_empty() && !before.title.trim().is_empty() {
+                return Err(StoreError::EmptyTitle);
+            }
+            let patch = before.diff(&after);
+            if !patch.is_empty() {
+                queue_update(tx, id, &patch)?;
+                rebase(tx, id, now_ms())?;
+            }
+            Ok(before)
+        })
+    }
+
+    /// Undoes a creation: forgets the task if it was never sent, otherwise queues its page for trash.
+    pub fn discard_created(&mut self, id: &str) -> Result<()> {
+        self.write(|tx| {
+            let client_id: Option<String> = tx
+                .query_row("SELECT client_id FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+                .optional()?
+                .ok_or(StoreError::NoSuchTask)?;
+            if client_id.as_deref() != Some(id) {
+                return Err(StoreError::NotCreatedHere);
+            }
+            let never_sent = tx
+                .query_row(
+                    "SELECT 1 FROM outbox WHERE task_id = ?1 AND op = 'create' AND sent_at IS NULL",
+                    [id],
+                    |_| Ok(()),
+                )
+                .optional()?
+                .is_some();
+            if never_sent {
+                tx.execute("DELETE FROM tasks WHERE id = ?1", [id])?;
+                return Ok(());
+            }
+            tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND sent_at IS NULL", [id])?;
+            enqueue(tx, id, "trash", &Patch::new())?;
+            tx.execute("UPDATE tasks SET hidden = 'discarded' WHERE id = ?1", [id])?;
+            Ok(())
+        })
+    }
+
+    /// Puts permanently failed changes back in the queue.
+    pub fn retry_failed(&mut self) -> Result<()> {
+        self.conn.execute(
+            "UPDATE outbox SET failed = NULL, attempts = 0, not_before = 0 WHERE failed IS NOT NULL",
+            [],
+        )?;
+        Ok(())
+    }
+
+    // ---- reads ---------------------------------------------------------------------
+
+    pub fn task(&self, id: &str) -> Result<Option<Task>> {
+        let schema = self.schema()?;
+        let row = self.conn.query_row(&format!("{SELECT_TASK} WHERE id = ?1"), [id], read_row).optional()?;
+        row.map(|r| r.into_task(&schema)).transpose()
+    }
+
+    pub fn view(&self, view: &View, today: NaiveDate) -> Result<Vec<Task>> {
+        let schema = self.schema()?;
+        let projects = self.projects()?;
+        let needle = match view {
+            View::Search(q) => q.trim().to_lowercase(),
+            _ => String::new(),
+        };
+        let week_ago = now_ms() - 7 * 24 * 3600 * 1000;
+        let week_ahead = today + Days::new(7);
+        let mut tasks = Vec::new();
+        let mut stmt = self.conn.prepare_cached(&format!("{SELECT_TASK} WHERE hidden IS NULL"))?;
+        for row in stmt.query_map([], read_row)? {
+            let task = row?.into_task(&schema)?;
+            let f = &task.fields;
+            let due = f.due.as_ref().and_then(|d| d.local()).map(|(date, _)| date);
+            let active = !task.complete;
+            let keep = match view {
+                View::Inbox => active && f.projects.is_empty(),
+                View::Today => active && due.is_some_and(|d| d <= today),
+                View::Upcoming => active && due.is_some_and(|d| d > today && d <= week_ahead),
+                View::Waiting => active && f.status.as_deref() == Some("Waiting for"),
+                View::Project(id) => active && f.projects.contains(id),
+                View::Completed => task.complete && task.completed_at.is_some_and(|t| t >= week_ago),
+                View::Search(_) => {
+                    let hit = |s: &str| s.to_lowercase().contains(&needle);
+                    !needle.is_empty()
+                        && (hit(&f.title)
+                            || hit(&f.note)
+                            || f.tags.iter().any(|t| hit(t))
+                            || projects.iter().any(|p| f.projects.contains(&p.id) && hit(&p.name)))
+                }
+            };
+            if keep {
+                tasks.push(task);
+            }
+        }
+        let priorities = schema.properties.get("Prioritas").cloned().unwrap_or_default();
+        let rank = |t: &Task| {
+            let index = t.fields.priority.as_ref().and_then(|p| priorities.iter().position(|o| o == p));
+            index.unwrap_or(usize::MAX)
+        };
+        match view {
+            View::Completed => tasks.sort_by_key(|t| std::cmp::Reverse(t.completed_at)),
+            _ => tasks.sort_by_cached_key(|t| {
+                let due = t.fields.due.as_ref().and_then(|d| d.local());
+                (t.complete, due.is_none(), due, rank(t), t.created_at, t.id.clone())
+            }),
+        }
+        Ok(tasks)
+    }
+
+    pub fn projects(&self) -> Result<Vec<Project>> {
+        let mut stmt = self.conn.prepare_cached("SELECT json FROM projects")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        let mut projects = Vec::new();
+        for json in rows {
+            projects.push(serde_json::from_str::<Project>(&json?)?);
+        }
+        projects.sort_by_key(|p| p.name.to_lowercase());
+        Ok(projects)
+    }
+
+    pub fn conflicts(&self) -> Result<Vec<Conflict>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT task_id, title, field, kept, overwritten, at FROM conflicts ORDER BY id DESC")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get(5)?))
+        })?;
+        rows.map(|row| {
+            let (task_id, title, field, kept, overwritten, at) = row?;
+            Ok(Conflict {
+                task_id,
+                title,
+                field,
+                kept: serde_json::from_str(&kept)?,
+                overwritten: serde_json::from_str(&overwritten)?,
+                at,
+            })
+        })
+        .collect()
+    }
+
+    pub fn problems(&self) -> Result<Vec<Problem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT o.task_id, json_extract(t.fields, '$.title'), o.failed
+             FROM outbox o JOIN tasks t ON t.id = o.task_id WHERE o.failed IS NOT NULL ORDER BY o.seq",
+        )?;
+        let rows =
+            stmt.query_map([], |r| Ok(Problem { task_id: r.get(0)?, title: r.get(1)?, reason: r.get(2)? }))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Tasks with changes that have not been confirmed by Notion.
+    pub fn pending(&self) -> Result<u32> {
+        Ok(self.conn.query_row("SELECT COUNT(DISTINCT task_id) FROM outbox", [], |r| r.get(0))?)
+    }
+
+    pub fn schema(&self) -> Result<Schema> {
+        Ok(meta(&self.conn, "schema")?.unwrap_or_default())
+    }
+
+    // ---- used by the sync engine -----------------------------------------------------
+
+    pub(crate) fn meta<T: DeserializeOwned>(&self, key: &str) -> Result<Option<T>> {
+        meta(&self.conn, key)
+    }
+
+    pub(crate) fn set_meta(&mut self, key: &str, value: &impl Serialize) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2)
+             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            params![key, serde_json::to_string(value)?],
+        )?;
+        Ok(())
+    }
+
+    /// The oldest entry that may be sent now. Later entries of a task wait for its first one.
+    pub(crate) fn next_entry(&self, now: i64) -> Result<Option<Entry>> {
+        Ok(self
+            .conn
+            .prepare_cached(
+                "SELECT seq, task_id, op, sent_at, misses, attempts FROM outbox o
+                 WHERE failed IS NULL AND not_before <= ?1
+                   AND seq = (SELECT MIN(seq) FROM outbox WHERE task_id = o.task_id)
+                 ORDER BY seq LIMIT 1",
+            )?
+            .query_row([now], |r| {
+                Ok(Entry {
+                    seq: r.get(0)?,
+                    task_id: r.get(1)?,
+                    op: match r.get::<_, String>(2)?.as_str() {
+                        "create" => Op::Create,
+                        "trash" => Op::Trash,
+                        _ => Op::Update,
+                    },
+                    sent_at: r.get(3)?,
+                    misses: r.get(4)?,
+                    attempts: r.get(5)?,
+                })
+            })
+            .optional()?)
+    }
+
+    /// When the earliest delayed entry becomes sendable.
+    pub(crate) fn next_due(&self) -> Result<Option<i64>> {
+        Ok(self.conn.query_row(
+            "SELECT MIN(not_before) FROM outbox o WHERE failed IS NULL
+               AND seq = (SELECT MIN(seq) FROM outbox WHERE task_id = o.task_id)",
+            [],
+            |r| r.get(0),
+        )?)
+    }
+
+    pub(crate) fn patch(&self, seq: i64) -> Result<Patch> {
+        let json: String =
+            self.conn.query_row("SELECT patch FROM outbox WHERE seq = ?1", [seq], |r| r.get(0))?;
+        Ok(serde_json::from_str(&json)?)
+    }
+
+    /// Freezes the entry before its request leaves, so a crash cannot hide that it was sent.
+    /// Returns the exact patch to send, or `None` if the user withdrew it in the meantime.
+    pub(crate) fn mark_sent(&mut self, seq: i64) -> Result<Option<Patch>> {
+        let json: Option<String> = self
+            .conn
+            .query_row(
+                "UPDATE outbox SET sent_at = ?2, misses = 0 WHERE seq = ?1 RETURNING patch",
+                params![seq, now_ms()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+    }
+
+    /// Notion definitely did not apply the request: make the entry editable again and
+    /// fold in whatever was queued behind it.
+    pub(crate) fn unsend(&mut self, seq: i64) -> Result<()> {
+        self.write(|tx| {
+            let (task_id, json): (String, String) = tx.query_row(
+                "UPDATE outbox SET sent_at = NULL, misses = 0 WHERE seq = ?1 RETURNING task_id, patch",
+                [seq],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let later: Option<(i64, String)> = tx
+                .query_row(
+                    "SELECT seq, patch FROM outbox WHERE task_id = ?1 AND seq > ?2 AND op = 'update'",
+                    params![task_id, seq],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .optional()?;
+            if let Some((later_seq, later_json)) = later {
+                let mut patch: Patch = serde_json::from_str(&json)?;
+                patch.extend(serde_json::from_str::<Patch>(&later_json)?);
+                tx.execute(
+                    "UPDATE outbox SET patch = ?2 WHERE seq = ?1",
+                    params![seq, serde_json::to_string(&patch)?],
+                )?;
+                tx.execute("DELETE FROM outbox WHERE seq = ?1", [later_seq])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Drops a discarded task once its page no longer exists.
+    pub(crate) fn forget(&mut self, task_id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM tasks WHERE id = ?1", [task_id])?;
+        Ok(())
+    }
+
+    pub(crate) fn delay(&mut self, seq: i64, until: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE outbox SET attempts = attempts + 1, not_before = ?2 WHERE seq = ?1",
+            params![seq, until],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn miss(&mut self, seq: i64, until: i64) -> Result<()> {
+        self.conn.execute(
+            "UPDATE outbox SET misses = misses + 1, not_before = ?2 WHERE seq = ?1",
+            params![seq, until],
+        )?;
+        Ok(())
+    }
+
+    pub(crate) fn fail(&mut self, seq: i64, reason: &str) -> Result<()> {
+        self.conn.execute("UPDATE outbox SET failed = ?2 WHERE seq = ?1", params![seq, reason])?;
+        Ok(())
+    }
+
+    /// Notion confirmed the entry; `page` is the page as Notion now has it.
+    pub(crate) fn finish(&mut self, entry: &Entry, page: &RemotePage) -> Result<()> {
+        self.write(|tx| {
+            absorb_into(tx, &entry.task_id, page)?;
+            tx.execute("DELETE FROM outbox WHERE seq = ?1", [entry.seq])?;
+            tx.execute("UPDATE tasks SET pushed_at = ?2 WHERE id = ?1", params![entry.task_id, now_ms()])?;
+            rebase(tx, &entry.task_id, now_ms())
+        })
+    }
+
+    /// Takes over an authoritative copy of a page (a direct read, not a query result).
+    pub(crate) fn absorb(&mut self, task_id: &str, page: &RemotePage) -> Result<()> {
+        self.write(|tx| absorb_into(tx, task_id, page))
+    }
+
+    /// Applies one batch of query results. Rows that may predate our own last write are
+    /// skipped; the overlap of the next pull brings them back.
+    pub(crate) fn apply_query(&mut self, pages: &[RemotePage], grace: Duration) -> Result<()> {
+        self.write(|tx| {
+            for page in pages {
+                let known: Option<(String, Option<String>, i64)> = tx
+                    .prepare_cached(
+                        "SELECT id, edited_at, pushed_at FROM tasks
+                         WHERE page_id = ?1 OR (page_id IS NULL AND client_id = ?2)",
+                    )?
+                    .query_row(params![page.id, page.client_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .optional()?;
+                let Some((id, edited_at, pushed_at)) = known else {
+                    insert_remote(tx, page)?;
+                    continue;
+                };
+                let stale = edited_at.is_some_and(|at| at > page.last_edited)
+                    || now_ms() - pushed_at < grace.as_millis() as i64;
+                if !stale {
+                    absorb_into(tx, &id, page)?;
+                }
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn replace_projects(&mut self, projects: &[Project]) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM projects", [])?;
+            let mut insert = tx.prepare("INSERT INTO projects (id, json) VALUES (?1, ?2)")?;
+            for p in projects {
+                insert.execute(params![p.id, serde_json::to_string(p)?])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// `(task ID, page ID)` of every visible active task that exists in Notion.
+    pub(crate) fn active_pages(&self) -> Result<Vec<(String, String)>> {
+        let schema = self.schema()?;
+        let mut stmt =
+            self.conn.prepare(&format!("{SELECT_TASK} WHERE hidden IS NULL AND page_id IS NOT NULL"))?;
+        let mut out = Vec::new();
+        for row in stmt.query_map([], read_row)? {
+            let task = row?.into_task(&schema)?;
+            if let (false, Some(page_id)) = (task.complete, task.page_id) {
+                out.push((task.id, page_id));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Hides a task whose page is gone, unless it still carries unsent changes.
+    pub(crate) fn hide(&mut self, task_id: &str, reason: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE tasks SET hidden = ?2
+             WHERE id = ?1 AND NOT EXISTS (SELECT 1 FROM outbox WHERE task_id = ?1)",
+            params![task_id, reason],
+        )?;
+        Ok(())
+    }
+}
+
+const SELECT_TASK: &str = "SELECT id, page_id, client_id, url, fields, completed_at, created_at FROM tasks";
+
+struct TaskRow {
+    id: String,
+    page_id: Option<String>,
+    client_id: Option<String>,
+    url: Option<String>,
+    fields: String,
+    completed_at: Option<i64>,
+    created_at: i64,
+}
+
+fn read_row(r: &Row) -> rusqlite::Result<TaskRow> {
+    Ok(TaskRow {
+        id: r.get(0)?,
+        page_id: r.get(1)?,
+        client_id: r.get(2)?,
+        url: r.get(3)?,
+        fields: r.get(4)?,
+        completed_at: r.get(5)?,
+        created_at: r.get(6)?,
+    })
+}
+
+impl TaskRow {
+    fn into_task(self, schema: &Schema) -> Result<Task> {
+        let fields: Fields = serde_json::from_str(&self.fields)?;
+        Ok(Task {
+            complete: schema.is_complete(&fields),
+            id: self.id,
+            page_id: self.page_id,
+            client_id: self.client_id,
+            url: self.url,
+            fields,
+            completed_at: self.completed_at,
+            created_at: self.created_at,
+        })
+    }
+}
+
+fn meta<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>> {
+    let json: Option<String> = conn
+        .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
+        .query_row([key], |r| r.get(0))
+        .optional()?;
+    Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
+}
+
+fn fields_of(tx: &Transaction, id: &str) -> Result<Fields> {
+    let json: String = tx
+        .query_row("SELECT fields FROM tasks WHERE id = ?1", [id], |r| r.get(0))
+        .optional()?
+        .ok_or(StoreError::NoSuchTask)?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+fn enqueue(tx: &Transaction, id: &str, op: &str, patch: &Patch) -> Result<()> {
+    tx.execute(
+        "INSERT INTO outbox (task_id, op, patch) VALUES (?1, ?2, ?3)",
+        params![id, op, serde_json::to_string(patch)?],
+    )?;
+    Ok(())
+}
+
+/// Merges into the task's unsent entry, so a burst of edits becomes one request.
+fn queue_update(tx: &Transaction, id: &str, patch: &Patch) -> Result<()> {
+    let unsent: Option<(i64, String)> = tx
+        .query_row(
+            "SELECT seq, patch FROM outbox
+             WHERE task_id = ?1 AND sent_at IS NULL AND op IN ('create', 'update')",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((seq, json)) = unsent else {
+        return enqueue(tx, id, "update", patch);
+    };
+    let mut merged: Patch = serde_json::from_str(&json)?;
+    merged.extend(patch.clone());
+    tx.execute(
+        "UPDATE outbox SET patch = ?2, failed = NULL, attempts = 0, not_before = 0 WHERE seq = ?1",
+        params![seq, serde_json::to_string(&merged)?],
+    )?;
+    Ok(())
+}
+
+fn patches(tx: &Transaction, id: &str) -> Result<Vec<Patch>> {
+    let mut stmt = tx.prepare_cached("SELECT patch FROM outbox WHERE task_id = ?1 ORDER BY seq")?;
+    let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
+    rows.map(|json| Ok(serde_json::from_str(&json?)?)).collect()
+}
+
+/// Recomputes the visible fields from `base` and the outbox. `at` dates a new completion.
+fn rebase(tx: &Transaction, id: &str, at: i64) -> Result<()> {
+    let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
+    let (old, base, completed_at): (String, Option<String>, Option<i64>) =
+        tx.query_row("SELECT fields, base, completed_at FROM tasks WHERE id = ?1", [id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+    let old: Fields = serde_json::from_str(&old)?;
+    let mut fields: Fields = base.map(|b| serde_json::from_str(&b)).transpose()?.unwrap_or_default();
+    for patch in patches(tx, id)? {
+        fields = fields.overlay(&patch)?;
+    }
+    let completed_at = match (schema.is_complete(&old), schema.is_complete(&fields)) {
+        (_, false) => None,
+        (true, true) => completed_at.or(Some(at)),
+        (false, true) => Some(at),
+    };
+    tx.execute(
+        "UPDATE tasks SET fields = ?2, completed_at = ?3 WHERE id = ?1",
+        params![id, serde_json::to_string(&fields)?, completed_at],
+    )?;
+    Ok(())
+}
+
+fn insert_remote(tx: &Transaction, page: &RemotePage) -> Result<()> {
+    tx.execute(
+        "INSERT INTO tasks (id, fields, created_at) VALUES (?1, '{}', ?2)",
+        params![page.id, millis(&page.created)],
+    )?;
+    tx.execute("UPDATE tasks SET client_id = ?2 WHERE id = ?1", params![page.id, page.client_id])?;
+    absorb_into(tx, &page.id, page)
+}
+
+/// Makes `page` the task's new base and logs remote values that a queued change will overwrite.
+fn absorb_into(tx: &Transaction, id: &str, page: &RemotePage) -> Result<()> {
+    let (known_page, base): (Option<String>, Option<String>) =
+        tx.query_row("SELECT page_id, base FROM tasks WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if known_page.is_none() {
+        // The create went through even if its response was lost.
+        tx.execute("DELETE FROM outbox WHERE task_id = ?1 AND op = 'create'", [id])?;
+    }
+    if let Some(base) = base {
+        let base = serde_json::from_str::<Fields>(&base)?.to_patch();
+        let remote = page.fields.to_patch();
+        let queued = patches(tx, id)?;
+        for (field, theirs) in &remote {
+            let ours: Vec<&Value> = queued.iter().filter_map(|p| p.get(field)).collect();
+            let Some(kept) = ours.last() else { continue };
+            if base.get(field) != Some(theirs) && !ours.contains(&theirs) {
+                tx.execute(
+                    "INSERT INTO conflicts (task_id, title, field, kept, overwritten, at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    params![id, page.fields.title, field, kept.to_string(), theirs.to_string(), now_ms()],
+                )?;
+            }
+        }
+    }
+    // A task being discarded stays hidden while its trash request is queued.
+    tx.execute(
+        "UPDATE tasks SET page_id = ?2, url = ?3, base = ?4, edited_at = ?5,
+             hidden = CASE WHEN EXISTS (SELECT 1 FROM outbox WHERE task_id = ?1 AND op = 'trash')
+                           THEN hidden END
+         WHERE id = ?1",
+        params![id, page.id, page.url, serde_json::to_string(&page.fields)?, page.last_edited],
+    )?;
+    rebase(tx, id, millis(&page.last_edited))
+}
+
+fn millis(timestamp: &str) -> i64 {
+    DateTime::parse_from_rfc3339(timestamp).map_or_else(|_| now_ms(), |t| t.timestamp_millis())
+}

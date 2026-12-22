@@ -15,13 +15,25 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 ## Status
 
-Phase 0 done: API verified against the test databases. Phase 1 starts after the user approves the plan.
+Phases 0 and 1 done: API verified, `picu-core` and a developer CLI work against the test databases.
+Next: phase 2 (main window). Parser is phase 3, recurrence phase 4.
 
-## Architecture (planned)
+## Architecture
 
-- `picu-core`: Rust crate with sync, parser, recurrence and queries. No Tauri dependency.
-- Tauri 2 shell and a Svelte 5 + TypeScript UI that only calls commands and listens to events.
-- SQLite in WAL mode. Each change writes the task and its outbox entry in one transaction.
+- `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
+  `notion` (HTTP, error classification, property mapping), `sync` (engine and run loop). No Tauri dependency.
+- `crates/picu-cli`: developer CLI. Reads the token through `/usr/bin/security`, so rebuilds never prompt.
+- Planned: Tauri 2 shell and a Svelte 5 + TypeScript UI that only calls commands and listens to events.
+
+Invariants to keep:
+
+- Visible fields = `base` (last known Notion values) + queued outbox patches, in order. Never write `fields` directly.
+- `outbox.sent_at` is set before a request leaves. While it is set, the outcome is unknown and must be
+  verified (`Client ID` search or page read) before anything is repeated.
+- `Timing::settle` must stay well above the request timeout.
+- One engine per database (file lock), one request at a time.
+- A task is hidden only after a direct read of its page confirms it is gone.
+- Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
 ## Notion facts verified on 2026-12-22 (`Notion-Version: 2026-12-01`)
 
@@ -34,7 +46,17 @@ Phase 0 done: API verified against the test databases. Phase 1 starts after the 
 - A trashed page is still readable by ID, with `in_trash: true`.
 - No idempotency header is documented, so `Client ID` stays the duplicate protection.
 
+## Keychain and signing (tested 2026-12-22 in a throwaway keychain)
+
+A self-signed code signing certificate is enough: a second build with the same identity reads the item
+without a prompt, and a build without that identity is refused. No Apple Developer certificate needed.
+
 ## Commands
+
+- Tests and lint: `cargo test`, `cargo clippy --all-targets`, `cargo fmt`
+- Try the core: `cargo run -p picu-cli` prints the usage
+- Force quit test on the test database: `dev/kill_test.sh 100`
+- Local latency: `cargo run --release --example perf`
 
 - Store the token (hidden prompt): `security add-generic-password -U -s picu-notion -a notion -w`
 - Delete the token: `security delete-generic-password -s picu-notion -a notion`
