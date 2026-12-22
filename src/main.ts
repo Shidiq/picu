@@ -1,5 +1,7 @@
 import { mount } from 'svelte'
 import './app.css'
 import App from './App.svelte'
+import Quick from './Quick.svelte'
 
-mount(App, { target: document.getElementById('app')! })
+const page = location.hash === '#quick' ? Quick : App
+mount(page, { target: document.getElementById('app')! })

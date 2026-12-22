@@ -11,6 +11,7 @@
   --on-accent: light-dark(#ffffff, #10201d);
   --high: light-dark(#bb3319, #f08a72);
   --medium: light-dark(#9a5b00, #dba545);
+  --token: light-dark(#cfe6e1, #24504a);
   --low: light-dark(#3868a8, #86b0e8);
   font: 13.5px/1.4 -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--text);

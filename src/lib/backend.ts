@@ -48,10 +48,31 @@ export interface Details {
   conflicts: { title: string; field: string; kept: unknown; overwritten: unknown; at: number }[]
 }
 
+/** A task line as the core understands it. Offsets are UTF-16, like those of JavaScript strings. */
+export interface Parsed {
+  title: string
+  date: string | null
+  time: string | null
+  project: string | null
+  tags: string[]
+  priority: string | null
+  recurrence: string | null
+  tokens: { kind: string; start: number; end: number }[]
+  suggestions: { start: number; end: number; names: string[] } | null
+}
+
+export interface Added {
+  id: string
+  title: string
+  /** The project it went to, or "Inbox". */
+  place: string
+}
+
 export type Command =
   | { cmd: 'sidebar' | 'undo' | 'details' | 'retry' | 'refresh' }
   | { cmd: 'view'; view: View }
-  | { cmd: 'add'; title: string; view: View }
+  | { cmd: 'parse'; text: string; ignored: string[]; caret: number }
+  | { cmd: 'add'; text: string; ignored: string[]; view: View }
   | { cmd: 'complete' | 'reopen' | 'drop_failed'; id: string }
   | { cmd: 'reschedule'; ids: string[]; date: string | null; time: string | null }
   | { cmd: 'move'; id: string; project: string | null }
@@ -76,10 +97,30 @@ export function openInNotion(url: string): Promise<void> {
   return native ? invoke('open_in_notion', { url }) : Promise.resolve()
 }
 
+/** The Quick Add shortcut in readable form, after changing it if `keys` is given. */
+export function shortcut(keys?: string): Promise<string> {
+  return native ? invoke('shortcut', { keys }) : Promise.resolve('⌃⌥Space')
+}
+
+/** The Quick Add panel's side of the shell. `onshow` gets the current date. */
+export function quick(onshow: (today: string) => void) {
+  if (!native) {
+    setTimeout(() => onshow(new Date().toLocaleDateString('sv')))
+    return { hide() {}, resize(_height: number) {} }
+  }
+  listen<string>('quick', (event) => onshow(event.payload))
+  listen('undo', () => document.hasFocus() && document.execCommand('undo'))
+  return {
+    hide: () => void invoke('quick_hide'),
+    resize: (height: number) => void invoke('quick_resize', { height }),
+  }
+}
+
 /** Follows the shell: sync status, store changes made by sync, and the Undo menu item. */
 export function follow(onStatus: (status: Status) => void, onChange: () => void, onUndo: () => void) {
   if (!native) return
-  listen('undo', onUndo)
+  // The Quick Add panel has its own Undo.
+  listen('undo', () => document.hasFocus() && onUndo())
   listen<Status>('status', (event) => onStatus(event.payload))
   listen('changed', onChange)
   invoke<Status>('status').then(onStatus)

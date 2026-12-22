@@ -10,8 +10,16 @@ tauri-build.workspace = true
 
 [dependencies]
 picu-core = { path = "../crates/picu-core" }
+block2 = "0.6"
+chrono.workspace = true
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+objc2-user-notifications = "0.3"
 serde_json.workspace = true
-tauri.workspace = true
+tauri = { workspace = true, features = ["image-png", "tray-icon"] }
+tauri-nspanel.workspace = true
+tauri-plugin-global-shortcut.workspace = true
 tokio.workspace = true
 
 [lints]

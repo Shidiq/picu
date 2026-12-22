@@ -1,13 +1,19 @@
-//! Desktop shell: a window, the command bridge, and a thread that runs the sync engine.
+//! Desktop shell: windows, menu bar, the command bridge, and a thread that runs the sync engine.
+
+mod quick;
+mod reminders;
 
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 use std::sync::{Mutex, PoisonError};
+use std::time::Duration;
 
+use chrono::Local;
 use picu_core::{App, Client, Command, Config, Engine, Signal, Status, Store, Timing};
 use serde_json::Value;
-use tauri::menu::{Menu, MenuItem, MenuItemKind};
-use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WindowEvent};
+use tauri::menu::{Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
+use tauri::tray::TrayIconBuilder;
+use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 struct Shell {
@@ -26,14 +32,56 @@ impl Shell {
 /// Runs on the main thread on purpose: commands stay in the order they were typed,
 /// and each one takes a few milliseconds of SQLite at most.
 #[tauri::command]
-fn call(shell: State<Shell>, command: Command) -> Result<Value, String> {
+fn call(window: WebviewWindow, shell: State<Shell>, command: Command) -> Result<Value, String> {
     let signal = command.signal();
-    let mut app = shell.app.lock().unwrap_or_else(PoisonError::into_inner);
-    let result = app.run(command).map_err(|e| e.to_string())?;
+    let result = shell.app.lock().unwrap_or_else(PoisonError::into_inner).run(command);
+    let result = result.map_err(|e| e.to_string())?;
     if let Some(signal) = signal {
         shell.signal(signal);
+        refresh(window.app_handle());
+        if window.label() == "quick" {
+            let _ = window.emit_to("main", "changed", ());
+        }
     }
     Ok(result)
+}
+
+/// Brings the menu bar and the notifications in line with the store.
+fn refresh(app: &AppHandle) {
+    // The lock must be gone before the tray call, which may wait for the main thread.
+    let agenda = app.state::<Shell>().app.lock().unwrap_or_else(PoisonError::into_inner).agenda();
+    // The next change tries again, and the task list itself reports store errors.
+    let Ok(agenda) = agenda else { return };
+    if let Some(tray) = app.tray_by_id("today") {
+        let count = Some(agenda.today).filter(|n| *n > 0).map_or_else(String::new, |n| n.to_string());
+        let _ = tray.set_title(Some(count));
+        let _ = tray.set_tooltip(Some(format!("Picu: {} task hari ini", agenda.today)));
+    }
+    reminders::schedule(agenda.reminders);
+}
+
+fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, "add", "Tambah Task", true, None::<&str>)?,
+            &MenuItem::with_id(app, "open", "Buka Picu", true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::quit(app, Some("Keluar dari Picu"))?,
+        ],
+    )?;
+    TrayIconBuilder::with_id("today")
+        .icon_templated(tauri::include_image!("icons/tray.png"))
+        .menu(&menu)
+        .build(app)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -72,11 +120,16 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
 fn main() {
     let app = tauri::Builder::default()
         .menu(menu)
-        .on_menu_event(|app, event| {
-            if event.id() == "undo" {
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "undo" => {
                 let _ = app.emit("undo", ());
             }
+            "add" => quick::toggle(app),
+            "open" => show(app),
+            _ => {}
         })
+        .plugin(tauri_nspanel::init())
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -87,11 +140,19 @@ fn main() {
                 status: Mutex::new(Status::Synced),
                 signals,
             });
+            quick::setup(app.handle(), &dir)?;
+            tray(app.handle())?;
+            reminders::setup(app.handle());
+            refresh(app.handle());
             let handle = app.handle().clone();
             std::thread::Builder::new().name("sync".into()).spawn(move || sync(&handle, &dir, receiver))?;
             Ok(())
         })
         .on_window_event(|window, event| match event {
+            // Clicking elsewhere puts Quick Add away. The text stays for the next time.
+            WindowEvent::Focused(false) if window.label() == "quick" => {
+                quick::quick_hide(window.app_handle().clone());
+            }
             WindowEvent::Focused(true) => window.state::<Shell>().signal(Signal::Focused),
             WindowEvent::CloseRequested { api, .. } => {
                 // Like other Mac apps, closing the window keeps the app and its sync alive.
@@ -100,15 +161,20 @@ fn main() {
             }
             _ => {}
         })
-        .invoke_handler(tauri::generate_handler![call, status, visible, open_in_notion])
+        .invoke_handler(tauri::generate_handler![
+            call,
+            status,
+            visible,
+            open_in_notion,
+            quick::quick_hide,
+            quick::quick_resize,
+            quick::shortcut
+        ])
         .build(tauri::generate_context!())
         .expect("failed to start");
     app.run(|app, event| {
-        if let RunEvent::Reopen { .. } = event
-            && let Some(window) = app.get_webview_window("main")
-        {
-            let _ = window.show();
-            let _ = window.set_focus();
+        if let RunEvent::Reopen { .. } = event {
+            show(app);
         }
     });
 }
@@ -119,6 +185,16 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
         Err(e) => return publish(app, Status::Failed { count: 0, reason: e.to_string() }),
     };
     runtime.block_on(async {
+        let handle = app.clone();
+        tokio::spawn(async move {
+            let mut today = Local::now().date_naive();
+            loop {
+                tokio::time::sleep(Duration::from_secs(60)).await;
+                if std::mem::replace(&mut today, Local::now().date_naive()) != today {
+                    changed(&handle);
+                }
+            }
+        });
         loop {
             match start(dir) {
                 Ok(engine) => {
@@ -134,7 +210,7 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
                     let handle = app.clone();
                     tokio::spawn(async move {
                         while changes.changed().await.is_ok() {
-                            let _ = handle.emit("changed", ());
+                            changed(&handle);
                         }
                     });
                     return engine.run(signals).await;
@@ -168,6 +244,12 @@ fn start(dir: &Path) -> Result<Engine, String> {
     let config = Config::new(picu_core::keychain::token()?, id("tasks")?, id("projects")?);
     let client = Client::new(config).map_err(|e| e.to_string())?;
     Engine::open(&dir.join("picu.db"), client, Timing::default()).map_err(|e| e.to_string())
+}
+
+/// The store changed from outside the UI, or a new day began.
+fn changed(app: &AppHandle) {
+    refresh(app);
+    let _ = app.emit("changed", ());
 }
 
 fn publish(app: &AppHandle, status: Status) {

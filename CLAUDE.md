@@ -15,16 +15,21 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 ## Status
 
-Phases 0 to 2 done: API verified, sync core, and the main window work against the test databases.
-Next: phase 3 (Quick Add, parser, menu bar, notifications). Recurrence, signing and packaging are phase 4.
+Phases 0 to 3 done against the test databases: API, sync core, main window, Quick Add, parser, menu bar, notifications.
+Next: phase 4 (recurrence engine, launch at login, signing, performance numbers, install, README).
+Until then `Recurrence` is only written; completing a recurring task does not create the next one.
 
 ## Architecture
 
 - `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
   `notion` (HTTP, error classification, property mapping), `sync` (engine and run loop). No Tauri dependency.
 - `picu-core::app`: every UI action as one serializable `Command`, plus the undo stack.
+- `picu-core::parser`: one typed line to a task, Indonesian and English. Pure; every rule has a row in its test tables.
 - `crates/picu-cli`: developer CLI. The token is read through `/usr/bin/security` until builds are signed (phase 4).
 - `src-tauri`: the shell. One `call` command, events `status`, `changed` and `undo`, and a thread for the engine.
+  `quick`: the Quick Add panel (a non-activating `NSPanel`, preloaded and hidden) and its global shortcut, kept in
+  `config.json`. `reminders`: notifications scheduled with macOS itself, no timer. `refresh` in `main` updates both
+  the menu bar count and the reminders after every change.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
 
 Invariants to keep:
@@ -38,6 +43,10 @@ Invariants to keep:
 - In the UI, `view` changes together with its rows, never before them, and dialogs close synchronously:
   a key pressed right after Enter must not be lost.
 - Edit > Undo in the menu bar is ours. The built-in item swallows Cmd+Z.
+- Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
+- `src/lib/Composer.svelte` is the only task input. Quick Add (`#quick`) and the main window share it.
+- Offsets between the parser and the UI are UTF-16.
+- No CSS animation may start from invisible: WebKit freezes it while the window is covered.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
 ## Notion facts verified on 2026-12-22 (`Notion-Version: 2026-12-01`)

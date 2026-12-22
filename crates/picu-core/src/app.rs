@@ -1,10 +1,11 @@
 //! Everything a UI can ask for, as one serializable command set over the local store.
 
-use chrono::{Local, NaiveDate, NaiveTime};
+use chrono::{DateTime, Local, NaiveDate, NaiveTime};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::model::{Fields, Patch, Task};
+use crate::model::{Due, Fields, Patch, Task};
+use crate::parser::{self, Parsed};
 use crate::store::{Store, StoreError, View};
 use crate::sync::Signal;
 
@@ -16,9 +17,19 @@ pub enum Command {
     View {
         view: View,
     },
-    /// `view` supplies the project or date a task added there should get.
+    /// What `Add` would make of the text so far, and names to complete at the caret (UTF-16).
+    Parse {
+        text: String,
+        #[serde(default)]
+        ignored: Vec<String>,
+        caret: usize,
+    },
+    /// `text` is read by the parser. `view` supplies what a task added there should get.
     Add {
-        title: String,
+        text: String,
+        /// Phrases whose interpretation the user cancelled.
+        #[serde(default)]
+        ignored: Vec<String>,
         view: View,
     },
     Complete {
@@ -62,7 +73,7 @@ impl Command {
     /// What the sync engine should hear once the command succeeded.
     pub fn signal(&self) -> Option<Signal> {
         match self {
-            Command::Sidebar | Command::View { .. } | Command::Details => None,
+            Command::Sidebar | Command::View { .. } | Command::Parse { .. } | Command::Details => None,
             Command::Retry => Some(Signal::Retry),
             Command::Refresh => Some(Signal::Focused),
             _ => Some(Signal::Changed),
@@ -82,6 +93,23 @@ struct Row {
     task: Task,
     date: Option<NaiveDate>,
     time: Option<String>,
+}
+
+/// An active task that is due at a time of day.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reminder {
+    pub id: String,
+    pub title: String,
+    pub at: DateTime<Local>,
+}
+
+/// What the menu bar and the notifications show.
+#[derive(Debug)]
+pub struct Agenda {
+    /// Active tasks due today or earlier.
+    pub today: u32,
+    /// Still to come, soonest first.
+    pub reminders: Vec<Reminder>,
 }
 
 pub struct App {
@@ -122,17 +150,26 @@ impl App {
                 let rows: Vec<Row> = self.store.view(&view, today)?.into_iter().map(row).collect();
                 return Ok(json!(rows));
             }
-            Command::Add { title, view } => {
-                let mut fields = Fields::new(&title);
-                match view {
-                    View::Today => fields.reschedule(Some(today), None),
-                    View::Waiting => fields.status = Some("Waiting for".into()),
-                    View::Project(id) => fields.projects = vec![id],
-                    _ => {}
-                }
+            Command::Parse { text, ignored, caret } => {
+                let context = self.context()?;
+                let parsed = parser::parse(&text, &ignored, Local::now().naive_local(), &context);
+                let project = parsed.project.as_ref().and_then(|id| self.project_name(id, &context));
+                return Ok(json!({
+                    "title": parsed.title, "date": parsed.date, "time": parsed.time.map(clock),
+                    "project": project, "tags": parsed.tags, "priority": parsed.priority,
+                    "recurrence": parsed.recurrence, "tokens": parsed.tokens,
+                    "suggestions": parser::suggest(&text, caret, &context),
+                }));
+            }
+            Command::Add { text, ignored, view } => {
+                let context = self.context()?;
+                let parsed = parser::parse(&text, &ignored, Local::now().naive_local(), &context);
+                let fields = compose(parsed, view, today);
+                let title = fields.title.clone();
+                let place = fields.projects.first().and_then(|id| self.project_name(id, &context));
                 let id = self.store.create(fields)?;
-                self.remember(format!("Ditambahkan: {}", title.trim()), Undo::Created(id.clone()));
-                return Ok(json!(id));
+                self.remember(format!("Ditambahkan: {title}"), Undo::Created(id.clone()));
+                return Ok(json!({ "id": id, "title": title, "place": place.unwrap_or("Inbox") }));
             }
             Command::Complete { id } => self.edit("Selesai", id, Fields::complete)?,
             Command::Reopen { id } => self.edit("Dibuka lagi", id, Fields::reopen)?,
@@ -186,6 +223,31 @@ impl App {
         Ok(Value::Null)
     }
 
+    pub fn agenda(&self) -> Result<Agenda, StoreError> {
+        let now = Local::now();
+        let mut reminders: Vec<Reminder> = self.store.active()?.into_iter().filter_map(reminder).collect();
+        reminders.retain(|r| r.at > now);
+        reminders.sort_by_key(|r| r.at);
+        Ok(Agenda { today: self.store.counts(now.date_naive())?.today, reminders })
+    }
+
+    fn context(&self) -> Result<parser::Context, StoreError> {
+        let schema = self.store.schema()?;
+        let open = |p: &crate::model::Project| {
+            !p.status.as_ref().is_some_and(|s| schema.complete_projects.contains(s))
+        };
+        let options = |name: &str| schema.properties.get(name).cloned().unwrap_or_default();
+        Ok(parser::Context {
+            projects: self.store.projects()?.into_iter().filter(open).map(|p| (p.id, p.name)).collect(),
+            tags: options("Tags"),
+            priorities: options("Prioritas"),
+        })
+    }
+
+    fn project_name<'a>(&self, id: &str, context: &'a parser::Context) -> Option<&'a str> {
+        context.projects.iter().find(|(project, _)| project == id).map(|(_, name)| name.as_str())
+    }
+
     fn edit(&mut self, verb: &str, id: String, change: impl FnOnce(&mut Fields)) -> Result<(), StoreError> {
         let patch = self.store.edit(&id, change)?;
         let label = format!("{verb}: {}", self.title(&id)?);
@@ -211,13 +273,39 @@ impl App {
     }
 }
 
+/// The new task. What the text says wins over what the open view suggests.
+fn compose(parsed: Parsed, view: View, today: NaiveDate) -> Fields {
+    let mut fields = Fields::new(&parsed.title);
+    fields.projects = parsed.project.into_iter().collect();
+    fields.tags = parsed.tags;
+    fields.priority = parsed.priority;
+    fields.recurrence = parsed.recurrence.unwrap_or_default();
+    let mut date = parsed.date;
+    match view {
+        View::Today => date = date.or(Some(today)),
+        View::Waiting => fields.status = Some("Waiting for".into()),
+        View::Project(id) if fields.projects.is_empty() => fields.projects = vec![id],
+        _ => {}
+    }
+    if let Some(date) = date {
+        fields.set_due(Some(Due::at(date, parsed.time)));
+    }
+    fields
+}
+
+fn reminder(task: Task) -> Option<Reminder> {
+    let (date, time) = task.fields.due?.local()?;
+    let at = date.and_time(time?).and_local_timezone(Local).earliest()?;
+    Some(Reminder { id: task.id, title: task.fields.title, at })
+}
+
+fn clock(time: NaiveTime) -> String {
+    time.format("%H:%M").to_string()
+}
+
 fn row(task: Task) -> Row {
     let due = task.fields.due.as_ref().and_then(|d| d.local());
-    Row {
-        date: due.map(|(date, _)| date),
-        time: due.and_then(|(_, time)| time).map(|t| t.format("%H:%M").to_string()),
-        task,
-    }
+    Row { date: due.map(|(date, _)| date), time: due.and_then(|(_, time)| time).map(clock), task }
 }
 
 #[cfg(test)]
@@ -240,7 +328,8 @@ mod tests {
     #[test]
     fn every_action_can_be_undone() {
         let (mut app, path) = app();
-        let id = call(&mut app, json!({ "cmd": "add", "title": "a", "view": { "kind": "inbox" } }));
+        let id =
+            call(&mut app, json!({ "cmd": "add", "text": "a", "view": { "kind": "inbox" } }))["id"].clone();
         let original = view(&mut app, "inbox");
         for command in [
             json!({ "cmd": "complete", "id": id }),
@@ -265,7 +354,9 @@ mod tests {
         let (mut app, path) = app();
         let ids: Vec<Value> = (0..3)
             .map(|i| {
-                call(&mut app, json!({ "cmd": "add", "title": format!("{i}"), "view": { "kind": "today" } }))
+                call(&mut app, json!({ "cmd": "add", "text": format!("t{i}"), "view": { "kind": "today" } }))
+                    ["id"]
+                    .clone()
             })
             .collect();
         assert_eq!(view(&mut app, "today").len(), 3);
@@ -279,7 +370,8 @@ mod tests {
     #[test]
     fn status_edits_keep_the_done_checkbox_consistent() {
         let (mut app, path) = app();
-        let id = call(&mut app, json!({ "cmd": "add", "title": "a", "view": { "kind": "inbox" } }));
+        let id =
+            call(&mut app, json!({ "cmd": "add", "text": "a", "view": { "kind": "inbox" } }))["id"].clone();
         let set = |app: &mut App, status: &str| {
             call(app, json!({ "cmd": "update", "id": id, "status": status }));
             app.store.task(id.as_str().unwrap()).unwrap().unwrap().fields
@@ -288,6 +380,53 @@ mod tests {
         let delegated = set(&mut app, "Delegate");
         assert!(!delegated.done && delegated.status.as_deref() == Some("Delegate"));
         assert!(!set(&mut app, "In progress").done);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn typed_text_wins_over_the_open_view() {
+        let (mut app, path) = app();
+        let today = Local::now().date_naive();
+        let mut add = |text: &str, view: Value| {
+            let added = call(&mut app, json!({ "cmd": "add", "text": text, "view": view }));
+            app.store.task(added["id"].as_str().unwrap()).unwrap().unwrap().fields
+        };
+        let due = |f: &Fields| f.due.as_ref().and_then(|d| d.local()).map(|(date, _)| date);
+        let plain = add("a", json!({ "kind": "today" }));
+        assert_eq!((due(&plain), plain.status.as_deref()), (Some(today), Some("Backlog")));
+        let dated = add("a besok tiap hari", json!({ "kind": "today" }));
+        assert_eq!((due(&dated), dated.recurrence.as_str()), (today.succ_opt(), "FREQ=DAILY"));
+        assert_eq!(add("a", json!({ "kind": "project", "arg": "p1" })).projects, ["p1"]);
+        let waiting = add("a besok", json!({ "kind": "waiting" }));
+        assert_eq!(waiting.status.as_deref(), Some("Waiting for"));
+
+        let empty: Command =
+            serde_json::from_value(json!({ "cmd": "add", "text": "besok p1", "view": { "kind": "inbox" } }))
+                .unwrap();
+        // No priorities are known yet, so only the date is taken out.
+        assert!(app.run(empty).is_ok());
+        let empty: Command =
+            serde_json::from_value(json!({ "cmd": "add", "text": "besok", "view": { "kind": "inbox" } }))
+                .unwrap();
+        assert!(matches!(app.run(empty), Err(StoreError::EmptyTitle)));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn agenda_lists_active_timed_tasks_still_to_come() {
+        let (mut app, path) = app();
+        let add = |app: &mut App, text: &str| {
+            call(app, json!({ "cmd": "add", "text": text, "view": { "kind": "inbox" } }))["id"].clone()
+        };
+        add(&mut app, "later lusa jam 9");
+        add(&mut app, "sooner besok jam 9");
+        add(&mut app, "all day besok");
+        add(&mut app, "past 2020-01-01 jam 9");
+        let done = add(&mut app, "done besok jam 9");
+        call(&mut app, json!({ "cmd": "complete", "id": done }));
+        let agenda = app.agenda().unwrap();
+        let titles: Vec<_> = agenda.reminders.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!((titles, agenda.today), (vec!["sooner", "later"], 1));
         std::fs::remove_file(path).unwrap();
     }
 }

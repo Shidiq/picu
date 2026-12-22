@@ -320,16 +320,22 @@ impl Store {
 
     pub fn counts(&self, today: NaiveDate) -> Result<Counts> {
         let mut counts = Counts::default();
-        for task in self.visible(&self.schema()?)?.iter().filter(|t| !t.complete) {
-            counts.inbox += u32::from(shows(&View::Inbox, task, today));
-            counts.today += u32::from(shows(&View::Today, task, today));
-            counts.upcoming += u32::from(shows(&View::Upcoming, task, today));
-            counts.waiting += u32::from(shows(&View::Waiting, task, today));
+        for task in self.active()? {
+            counts.inbox += u32::from(shows(&View::Inbox, &task, today));
+            counts.today += u32::from(shows(&View::Today, &task, today));
+            counts.upcoming += u32::from(shows(&View::Upcoming, &task, today));
+            counts.waiting += u32::from(shows(&View::Waiting, &task, today));
             for project in &task.fields.projects {
                 *counts.projects.entry(project.clone()).or_default() += 1;
             }
         }
         Ok(counts)
+    }
+
+    pub fn active(&self) -> Result<Vec<Task>> {
+        let mut tasks = self.visible(&self.schema()?)?;
+        tasks.retain(|task| !task.complete);
+        Ok(tasks)
     }
 
     fn visible(&self, schema: &Schema) -> Result<Vec<Task>> {

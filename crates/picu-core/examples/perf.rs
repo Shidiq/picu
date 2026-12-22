@@ -3,7 +3,7 @@
 use std::time::{Duration, Instant};
 
 use chrono::{Days, Local};
-use picu_core::{Due, Fields, Store, View};
+use picu_core::{App, Command, Due, Fields, Store, View};
 
 fn report(name: &str, runs: usize, mut f: impl FnMut()) {
     let mut times: Vec<Duration> = (0..runs)
@@ -50,6 +50,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         report(name, 100, || drop(store.view(&view, today).unwrap()));
     }
     report("open database", 20, || drop(Store::open(&path).unwrap()));
+    // What Quick Add does on each key and on Enter, menu bar and notifications included.
+    let mut app = App::new(store);
+    let text = "Kirim nilai UTS besok jam 14 #akademik p1 tiap senin".to_owned();
+    report("read a typed line", 200, || {
+        let parse = Command::Parse { text: text.clone(), ignored: Vec::new(), caret: 5 };
+        app.run(parse).unwrap();
+    });
+    report("quick add", 200, || {
+        app.run(Command::Add { text: text.clone(), ignored: Vec::new(), view: View::Inbox }).unwrap();
+        app.agenda().unwrap();
+    });
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }

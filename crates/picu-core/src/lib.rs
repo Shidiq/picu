@@ -4,10 +4,11 @@ pub mod app;
 pub mod keychain;
 pub mod model;
 pub mod notion;
+pub mod parser;
 pub mod store;
 pub mod sync;
 
-pub use app::{App, Command};
+pub use app::{Agenda, App, Command, Reminder};
 pub use model::{Due, Fields, Project, Schema, Task};
 pub use notion::{ApiError, Client, Config};
 pub use store::{Conflict, Counts, Problem, Store, StoreError, View};

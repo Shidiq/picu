@@ -19,23 +19,34 @@
     placeholder: string
     options: Option[]
     /** Turns free text into an extra option, for example a typed date. */
-    typed?: (query: string) => Option | null
+    typed?: (query: string) => Promise<Option | null>
     onclose: () => void
   } = $props()
 
   let query = $state('')
   let index = $state(0)
+  let extra = $state.raw<{ of: string; option: Option | null }>({ of: '', option: null })
+  /** Enter came before the typed text was read. */
+  let entered = false
   let dialog: HTMLDialogElement
 
   const shown = $derived.by(() => {
     const words = query.toLowerCase().split(/\s+/).filter(Boolean)
     const hits = options.filter((o) => words.every((w) => o.label.toLowerCase().includes(w)))
-    const extra = typed?.(query)
-    return extra ? [extra, ...hits] : hits
+    return extra.option && extra.of === query ? [extra.option, ...hits] : hits
   })
   const active = $derived(Math.min(index, shown.length - 1))
 
   $effect(() => dialog.showModal())
+  $effect(() => {
+    const of = query
+    typed?.(of).catch(() => null).then((option) => {
+      if (of !== query) return
+      extra = { of, option }
+      if (entered) pick(shown[active])
+      entered = false
+    })
+  })
   $effect(() => {
     document.getElementById(`option-${active}`)?.scrollIntoView({ block: 'nearest' })
   })
@@ -51,8 +62,10 @@
   function onkeydown(event: KeyboardEvent) {
     if (event.key === 'ArrowDown') index = Math.min(active + 1, shown.length - 1)
     else if (event.key === 'ArrowUp') index = Math.max(active - 1, 0)
-    else if (event.key === 'Enter' && !event.isComposing) pick(shown[active])
-    else return
+    else if (event.key === 'Enter' && !event.isComposing) {
+      if (typed && extra.of !== query) entered = true
+      else pick(shown[active])
+    } else return
     event.preventDefault()
   }
 </script>

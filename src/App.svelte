@@ -1,22 +1,27 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import Composer from './lib/Composer.svelte'
   import Details from './lib/Details.svelte'
   import Editor from './lib/Editor.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
+  import Shortcut from './lib/Shortcut.svelte'
   import {
     call,
     follow,
     native,
     openInNotion,
+    shortcut,
+    type Added,
     type Command,
     type Details as SyncDetails,
+    type Parsed,
     type Sidebar,
     type Status,
     type Task,
     type View,
   } from './lib/backend.ts'
-  import { addDays, daysBetween, label, longLabel, nextMonday, parseDate } from './lib/dates.ts'
+  import { addDays, daysBetween, label, longLabel, nextMonday } from './lib/dates.ts'
 
   type Dialog =
     | { kind: 'palette' }
@@ -24,6 +29,7 @@
     | { kind: 'project'; task: Task }
     | { kind: 'edit'; task: Task }
     | { kind: 'details'; details: SyncDetails }
+    | { kind: 'shortcut' }
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -52,10 +58,10 @@
   let currentId = $state<string | null>(null)
   let query = $state('')
   let adding = $state(false)
-  let draft = $state('')
   let limit = $state(BATCH)
 
   let list = $state<HTMLElement>()
+  let composer = $state<Composer>()
   let search: HTMLInputElement
   let beforeSearch: View = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
@@ -210,19 +216,19 @@
     else say('Task ini belum terkirim ke Notion')
   }
 
-  async function startAdding() {
+  function startAdding() {
+    if (adding) composer?.focus()
     adding = true
-    await tick()
-    document.getElementById('draft')?.focus()
   }
 
-  async function add(event: Event) {
-    event.preventDefault()
-    const title = draft.trim()
-    if (!title) return
-    draft = ''
-    const lands = ['inbox', 'today', 'waiting', 'project'].includes(view.kind)
-    await run({ cmd: 'add', title, view }, lands ? `Ditambahkan: ${title}` : `Ditambahkan ke Inbox: ${title}`)
+  function stopAdding() {
+    adding = false
+    tick().then(focusRow)
+  }
+
+  function added({ title, place }: Added) {
+    say(`Ditambahkan ke ${place}: ${title}`, { undo: true })
+    load()
   }
 
   async function showDetails() {
@@ -252,10 +258,9 @@
     ]
   }
 
-  const typedDate = (tasks: Task[]) => (text: string): Option | null => {
-    const found = parseDate(text, today)
-    if (!found) return null
-    const { date, time } = found
+  const typedDate = (tasks: Task[]) => async (text: string): Promise<Option | null> => {
+    const { title, date, time, recurrence } = await call<Parsed>({ cmd: 'parse', text, ignored: [], caret: 0 })
+    if (title || !date || recurrence) return null
     const when = [label(date, today), time].filter(Boolean).join(' ')
     const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} task`
     return {
@@ -296,6 +301,7 @@
       { label: 'Cari', hint: '/', run: () => search.focus() },
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
+      { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
       ...(side?.projects ?? []).map((p) => ({
         label: p.name,
         hint: p.area ? 'area' : 'proyek',
@@ -306,10 +312,10 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (dialog) return
-    const typing = event.target instanceof HTMLInputElement
+    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
     if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       if (event.key === 'k') dialog = { kind: 'palette' }
-      else if (event.key === 'z' && !typing && !native) undo() // the app menu handles it natively
+      else if (event.key === 'z' && !native) undoFocused() // the app menu handles it natively
       else if (event.key === 'o' && current) open(current)
       else return
       event.preventDefault()
@@ -397,15 +403,21 @@
   const isOpen = (kind: View['kind'], arg?: string) =>
     view.kind === kind && (arg === undefined || ('arg' in view && view.arg === arg))
 
-    /** Cmd+Z undoes typing while a field has focus, and the last task change otherwise. */
+  /**
+   * Cmd+Z undoes typing while a field has focus, and the last task change otherwise.
+   * Right after adding a task the field is empty and the toast offers to undo the task.
+   */
   function undoFocused() {
     const field = document.activeElement
-    if (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) document.execCommand('undo')
+    const isField = field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement
+    if (isField && (field.value || !toast?.undo)) document.execCommand('undo')
     else if (!dialog) undo()
   }
 
   follow((next) => (status = next), load, undoFocused)
   load()
+  // Says so when another app already holds the Quick Add shortcut.
+  shortcut().catch((error) => say(String(error), { error: true }))
 </script>
 
 <svelte:window {onkeydown} onfocus={load} />
@@ -467,21 +479,16 @@
       <button class="button" onclick={startAdding}>Tambah task <kbd>A</kbd></button>
     </header>
     {#if adding}
-      <form onsubmit={add}>
-        <input
-          id="draft"
-          type="text"
-          aria-label="Judul task baru"
-          placeholder="Judul task baru. Enter menyimpan, Esc menutup."
-          autocomplete="off"
-          bind:value={draft}
-          onkeydown={(event) => {
-            if (event.key !== 'Escape') return
-            adding = false
-            tick().then(focusRow)
-          }}
+      <div class="add">
+        <Composer
+          bind:this={composer}
+          {view}
+          {today}
+          onadded={added}
+          onclose={stopAdding}
+          onerror={(message) => say(message, { error: true })}
         />
-      </form>
+      </div>
     {/if}
     <div class="list" bind:this={list}>
       {#each sections as section (section.name)}
@@ -533,7 +540,7 @@
 {:else if dialog?.kind === 'date'}
   <Picker
     title={dialog.tasks.length > 1 ? `Jadwalkan ulang ${dialog.tasks.length} task` : 'Jadwalkan ulang'}
-    placeholder="Pilih, atau ketik 25/12 atau 25 des 14.00"
+    placeholder="Pilih, atau ketik jumat jam 14, 25 des, 3 hari lagi"
     options={dateOptions(dialog.tasks)}
     typed={typedDate(dialog.tasks)}
     onclose={closeDialog}
@@ -558,6 +565,8 @@
     ondrop={(id) => run({ cmd: 'drop_failed', id }).then(showDetails)}
     onclose={closeDialog}
   />
+{:else if dialog?.kind === 'shortcut'}
+  <Shortcut onsaved={(keys) => say(`Pintasan Quick Add: ${keys}`)} onclose={closeDialog} />
 {/if}
 
 <style>
@@ -678,7 +687,7 @@
     flex: none;
   }
 
-  form {
+  .add {
     padding: 0 20px 10px;
   }
 
@@ -726,7 +735,6 @@
     background: var(--text);
     border-radius: 6px;
     pointer-events: auto;
-    animation: appear 120ms ease-out;
   }
 
   .toast span {
@@ -746,17 +754,5 @@
 
   .toast kbd {
     color: inherit;
-  }
-
-  @keyframes appear {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .toast > div {
-      animation: none;
-    }
   }
 </style>

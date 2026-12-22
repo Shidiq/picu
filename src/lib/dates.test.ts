@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, label, nextMonday, parseDate } from './dates.ts'
+import { addDays, label, nextMonday } from './dates.ts'
 
 const today = '2026-12-22' // a Tuesday
 
@@ -18,13 +18,4 @@ test('arithmetic crosses months, years and leap days', () => {
   assert.equal(nextMonday(today), '2026-12-28')
   assert.equal(nextMonday('2026-12-28'), '2027-01-04')
   assert.equal(nextMonday('2026-12-27'), '2026-12-28')
-})
-
-test('typed dates', () => {
-  const at = (date: string, time: string | null = null) => ({ date, time })
-  assert.deepEqual(parseDate('25/12', today), at('2026-12-25'))
-  assert.deepEqual(parseDate('3 jan', today), at('2027-01-03'))
-  assert.deepEqual(parseDate('25 Desember 2027 14.30', today), at('2027-12-25', '14:30'))
-  assert.deepEqual(parseDate('2026-12-25 9:05', today), at('2026-12-25', '09:05'))
-  for (const bad of ['', 'besok', '31/2', '5 xyz', '25/12 25:00', '0/1']) assert.equal(parseDate(bad, today), null)
 })
