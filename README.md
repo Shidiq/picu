@@ -150,3 +150,7 @@ Status sinkronisasi ada di kiri bawah jendela. Klik untuk melihat alasan kegagal
 catatan konflik (nilai Notion yang tertimpa perubahanmu).
 
 Catatan untuk pengembangan ada di `CLAUDE.md`.
+
+## Lisensi
+
+[MIT](LICENSE)
