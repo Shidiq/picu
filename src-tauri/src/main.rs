@@ -105,7 +105,7 @@ fn open_in_notion(url: String) -> Result<(), String> {
 
 /// The standard menu, except that Undo is ours: the built-in item swallows Cmd+Z and only
 /// knows about text. The page decides whether to undo typing or the last task change.
-/// Help, which is empty by default, lists the keyboard shortcuts.
+/// Help, which is empty by default, opens the tutorial and the list of keyboard shortcuts.
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
     for item in menu.items()? {
@@ -117,6 +117,7 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
         }
     }
     if let Some(MenuItemKind::Submenu(help)) = menu.get(HELP_SUBMENU_ID) {
+        help.append(&MenuItem::with_id(app, "tutorial", "Tutorial", true, None::<&str>)?)?;
         help.append(&MenuItem::with_id(app, "keys", "Pintasan Keyboard", true, Some("CmdOrCtrl+/"))?)?;
     }
     Ok(menu)
@@ -135,9 +136,9 @@ fn main() {
             "undo" => {
                 let _ = app.emit("undo", ());
             }
-            "keys" => {
+            topic @ ("tutorial" | "keys") => {
                 show(app);
-                let _ = app.emit("keys", ());
+                let _ = app.emit("help", topic);
             }
             "add" => quick::toggle(app),
             "open" => show(app),

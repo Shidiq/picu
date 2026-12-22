@@ -1,0 +1,168 @@
+<script lang="ts">
+  // How to use Picu. Every phrase shown here is also in the parser's test tables.
+  import { shortcut } from './backend.ts'
+
+  let { onclose }: { onclose: () => void } = $props()
+
+  let dialog: HTMLDialogElement
+  let quickAdd = $state('')
+
+  $effect(() => dialog.showModal())
+  shortcut().then((keys) => (quickAdd = keys), () => {})
+
+  const WRITING = [
+    ['Tanggal', 'besok', 'jumat', '25 des', '3 hari lagi'],
+    ['Jam', 'jam 14', 'jam 2 siang'],
+    ['Proyek atau area', '#akademik'],
+    ['Tag', '@meeting'],
+    ['Prioritas Tinggi, Sedang, Rendah', 'p1', 'p2', 'p3'],
+    ['Berulang', 'tiap senin', 'tiap tanggal 5'],
+  ] as const
+</script>
+
+<dialog bind:this={dialog} {onclose} aria-label="Tutorial">
+  <!-- It takes the focus, so the arrow keys scroll it. -->
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <div class="body" tabindex="0" role="region" aria-label="Isi tutorial">
+    <h2>1. Tulis task dalam satu baris</h2>
+    <p>
+      {#if quickAdd}Tekan <kbd>{quickAdd}</kbd> dari aplikasi apa pun, atau <kbd>A</kbd> di jendela ini.{:else}Tekan
+        <kbd>A</kbd> di jendela ini.{/if}
+      Ketik seperti contoh ini, lalu Enter:
+    </p>
+    <p class="example">Kirim nilai UTS <mark>besok jam 14</mark> <mark>#akademik</mark> <mark>p1</mark></p>
+    <dl>
+      {#each WRITING as [what, ...phrases] (what)}
+        <div>
+          <dt>{what}</dt>
+          <dd>{#each phrases as phrase (phrase)}<code>{phrase}</code>{/each}</dd>
+        </div>
+      {/each}
+    </dl>
+    <p>
+      Bagian yang disorot tidak masuk ke judul. Kalau salah dikenali, tekan Backspace tepat setelahnya. Tanpa proyek, task
+      masuk ke Inbox.
+    </p>
+
+    <h2>2. Kerjakan dari Hari ini</h2>
+    <p>
+      Task yang terlambat ada di atas. Pilih dengan <kbd>↑</kbd> <kbd>↓</kbd>, lalu <kbd>X</kbd> untuk selesai,
+      <kbd>T</kbd> untuk jadwal ulang, <kbd>M</kbd> untuk pindah proyek, atau <kbd>E</kbd> untuk edit.
+    </p>
+    <p>
+      Salah tekan? <kbd>⌘Z</kbd> mengurungkan. Tepat setelah menambah task, <kbd>⌘Z</kbd> juga memindahkan page-nya ke trash
+      Notion.
+    </p>
+
+    <h2>3. Task berulang</h2>
+    <p>
+      Tulis <code>tiap senin</code> saat menambah, atau isi "Berulang" di form edit. Saat task selesai, Picu membuat task
+      berikutnya dengan tanggal setelah hari ini. Kosongkan "Berulang" untuk berhenti.
+    </p>
+
+    <h2>4. Menambah langsung di Notion</h2>
+    <p>
+      Cukup isi Nama Task. Biarkan Client ID kosong, dan jangan hapus kolomnya. Untuk task berulang, isi "Berulang" dari Picu,
+      karena kolom Recurrence memakai format khusus.
+    </p>
+    <p>Task dari Notion muncul paling lama 1 menit saat jendela Picu terlihat, atau 5 menit di latar belakang.</p>
+
+    <h2>5. Offline dan sinkronisasi</h2>
+    <p>
+      Semua perubahan tersimpan di Mac ini dulu, lalu dikirim ke Notion. Tanpa internet pun Picu tetap bisa dipakai. Statusnya
+      ada di kiri bawah: klik untuk melihat alasan kalau ada yang gagal.
+    </p>
+
+    <p class="more">Semua perintah ada di <kbd>⌘K</kbd>, semua pintasan di <kbd>⌘/</kbd>.</p>
+  </div>
+  <footer>
+    <button class="button primary" onclick={onclose}>Tutup</button>
+  </footer>
+</dialog>
+
+<style>
+  dialog {
+    width: min(560px, calc(100vw - 32px));
+  }
+
+  .body {
+    max-height: calc(100vh - 190px);
+    padding: 16px 18px 4px;
+    overflow-y: auto;
+  }
+
+  .body:focus-visible {
+    outline: none;
+  }
+
+  h2 {
+    margin: 18px 0 4px;
+    font-size: 15px;
+  }
+
+  h2:first-child {
+    margin-top: 0;
+  }
+
+  p {
+    margin: 0 0 8px;
+    line-height: 1.5;
+  }
+
+  .example {
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    font-size: 15px;
+  }
+
+  mark {
+    color: inherit;
+    background: var(--token);
+    border-radius: 3px;
+  }
+
+  dl {
+    margin: 0 0 8px;
+  }
+
+  dl div {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 2px 0;
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    display: flex;
+    gap: 6px;
+    margin: 0;
+  }
+
+  code {
+    padding: 0 4px;
+    font: inherit;
+    background: var(--token);
+    border-radius: 3px;
+  }
+
+  kbd {
+    color: inherit;
+    font-weight: 600;
+  }
+
+  .more {
+    margin-top: 18px;
+  }
+
+  footer {
+    display: flex;
+    justify-content: flex-end;
+    padding: 12px 16px;
+    border-top: 1px solid var(--line);
+  }
+</style>

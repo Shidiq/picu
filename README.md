@@ -21,6 +21,8 @@ Semua perubahan disimpan di SQLite lokal dulu, lalu dikirim ke Notion di latar b
 | `⌘O` | Buka page di Notion |
 | `⌘/` | Daftar semua pintasan, juga ada di menu Help |
 
+Panduan singkatnya ada di menu Help, "Tutorial".
+
 Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
 Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
 

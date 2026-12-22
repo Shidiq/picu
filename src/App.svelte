@@ -7,6 +7,7 @@
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
   import Shortcut from './lib/Shortcut.svelte'
+  import Tutorial from './lib/Tutorial.svelte'
   import {
     call,
     follow,
@@ -33,7 +34,7 @@
     | { kind: 'edit'; task: Task }
     | { kind: 'details'; details: SyncDetails }
     | { kind: 'shortcut' }
-    | { kind: 'keys' }
+    | { kind: 'tutorial' | 'keys' }
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -271,9 +272,9 @@
     if (!dialog && document.activeElement === document.body) focusRow()
   }
 
-  function showKeys() {
+  function showHelp(kind: 'tutorial' | 'keys') {
     // The edit form may hold unsaved changes.
-    if (dialog?.kind !== 'edit') dialog = { kind: 'keys' }
+    if (dialog?.kind !== 'edit') dialog = { kind }
   }
 
   function dateOptions(tasks: Task[]): Option[] {
@@ -337,7 +338,8 @@
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
-      { label: 'Daftar pintasan keyboard', hint: '⌘/', run: showKeys },
+      { label: 'Tutorial', run: () => showHelp('tutorial') },
+      { label: 'Daftar pintasan keyboard', hint: '⌘/', run: () => showHelp('keys') },
       { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
       ...(side?.projects ?? []).map((p) => ({
         label: p.name,
@@ -451,7 +453,7 @@
     else if (!dialog) undo()
   }
 
-  follow((next) => (status = next), load, undoFocused, showKeys)
+  follow((next) => (status = next), load, undoFocused, showHelp)
   load()
   loginItem().then((on) => (atLogin = on))
   // Says so when another app already holds the Quick Add shortcut.
@@ -605,6 +607,8 @@
   />
 {:else if dialog?.kind === 'shortcut'}
   <Shortcut onsaved={(keys) => say(`Pintasan Quick Add: ${keys}`)} onclose={closeDialog} />
+{:else if dialog?.kind === 'tutorial'}
+  <Tutorial onclose={closeDialog} />
 {:else if dialog?.kind === 'keys'}
   <Keys onclose={closeDialog} />
 {/if}

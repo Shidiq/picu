@@ -130,17 +130,17 @@ export function quick(onshow: (today: string) => void) {
   }
 }
 
-/** Follows the shell: sync status, store changes made by sync, and the menu items Undo and Pintasan Keyboard. */
+/** Follows the shell: sync status, store changes made by sync, and the menu items Undo and Help. */
 export function follow(
   onStatus: (status: Status) => void,
   onChange: () => void,
   onUndo: () => void,
-  onKeys: () => void,
+  onHelp: (topic: 'tutorial' | 'keys') => void,
 ) {
   if (!native) return
   // The Quick Add panel has its own Undo.
   listen('undo', () => document.hasFocus() && onUndo())
-  listen('keys', onKeys)
+  listen<'tutorial' | 'keys'>('help', (event) => onHelp(event.payload))
   listen<Status>('status', (event) => onStatus(event.payload))
   listen('changed', onChange)
   invoke<Status>('status').then(onStatus)
