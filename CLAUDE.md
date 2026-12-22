@@ -7,7 +7,7 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 1. The UI never waits for the network. It reads and writes local SQLite only.
 2. Tasks are never lost or duplicated: offline, force quit and Notion errors included.
-3. No access to the production databases before the user approves Phase 5.
+3. Production is for the installed app only (approved 2026-12-22). Development, tests and trials use the test databases.
 4. Never trash pages or change the schema in production without the user's approval.
 5. The Notion token lives only in the macOS Keychain. Never in files, logs, arguments, git or chat.
 
@@ -15,11 +15,12 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 ## Status
 
-Phases 0 to 4 done against the test databases. The app is installed in `/Applications` and in trial use.
-Phase 5 (production) started 2026-12-22, in the order given in `PROMPT.md`: the read-only comparison matched
-(126 tasks, 48 projects), both databases are backed up in `~/Library/Application Support/id.picu.desktop/backup`, and
-`Client ID` and `Recurrence` exist in the production Task Tracker. The user has not yet approved writing tasks there.
-The installed app still uses the test databases; switching it needs a new `picu.db`, never the test one.
+All phases done. Since 2026-12-22 the installed app writes to the production databases (126 tasks, 48 projects then).
+Backups from before the first write are in `~/Library/Application Support/id.picu.desktop/backup`.
+
+The test setup lives in `~/Library/Application Support/id.picu.desktop/uji`. **A build started without `PICU_DIR` opens the
+production data**, so run every trial with `PICU_DIR` set to that folder. Never put a test `picu.db` next to the production
+`config.json`: its outbox and page IDs belong to another database.
 
 ## Architecture
 
@@ -66,7 +67,6 @@ Invariants to keep:
 - Queries stop at 10,000 rows with `request_status.type = "incomplete"`. Never infer deletions from that.
 - A trashed page is still readable by ID, with `in_trash: true`.
 - Seen once (2026-12-22): trashing answered 200 and the page left query results, yet a direct read still showed it live.
-  Quit Picu before `dev/kill_test.sh`, or it pulls the test tasks while they exist.
 - No idempotency header is documented, so `Client ID` stays the duplicate protection.
 
 ## Keychain and signing (corrected 2026-12-22 on the login keychain)
@@ -87,7 +87,8 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 - Tests and lint: `cargo test`, `cargo clippy --all-targets`, `cargo fmt`
 - UI checks: `corepack pnpm check`, `corepack pnpm test` (pnpm is not installed globally)
 - Build and install: `dev/install.sh`. Only build: `corepack pnpm tauri build`
-- Run on another data folder: `PICU_DIR=/some/dir target/release/picu` (without a `config.json` it stays local)
+- Run on another data folder: `env PICU_DIR="$HOME/Library/Application Support/id.picu.desktop/uji" target/release/picu`
+  (without a `config.json` it stays local)
 - UI in a browser on a database copy: `PICU_DB=dev/ui.db cargo run --example serve` and `corepack pnpm dev`
 - Try the core: `cargo run -p picu-cli` prints the usage
 - Compare production with Picu, read-only: `python3 dev/production.py compare`. Back it up: `… backup`. `picu-cli` writes to the test databases
@@ -98,7 +99,8 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 - Store the token (hidden prompt): `security add-generic-password -U -s picu-notion -a notion -w`
 - Delete the token: `security delete-generic-password -s picu-notion -a notion`
 - Check the connection: `python3 dev/notion_probe.py check`
-- Re-run the API proof: `python3 dev/notion_probe.py prove`
+- Re-run the API proof: `python3 dev/notion_probe.py prove`. `check` and `prove` now stop on purpose, because the
+  connection can see production
 
-Test database IDs are in `dev/test-ids.json` (not committed).
-The app reads the same IDs from `~/Library/Application Support/id.picu.desktop/config.json`, next to `picu.db`.
+Test database IDs are in `dev/test-ids.json` (not committed), production IDs in `dev/production-ids.json`.
+The app reads its IDs from `~/Library/Application Support/id.picu.desktop/config.json`, next to `picu.db`.

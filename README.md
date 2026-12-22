@@ -64,11 +64,25 @@ Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di men
 | :--- | :--- |
 | Database lokal | `~/Library/Application Support/id.picu.desktop/picu.db` |
 | ID database Notion dan pintasan | `~/Library/Application Support/id.picu.desktop/config.json` |
+| Cadangan Notion sebelum Picu mulai menulis (JSON) | `~/Library/Application Support/id.picu.desktop/backup/` |
+| Data database uji | `~/Library/Application Support/id.picu.desktop/uji/` |
 | Token Notion | Keychain login, item `picu-notion` |
 | Buka saat login | `~/Library/LaunchAgents/id.picu.desktop.login.plist` |
 
 Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status di kiri bawah "Tersinkron": semua task ditarik ulang dari Notion.
 Perubahan yang masih "menunggu" hanya ada di berkas itu.
+
+Membuat cadangan baru kedua database (hanya membaca Notion; isi page di bawah property tidak ikut):
+
+```bash
+python3 dev/production.py backup
+```
+
+Memeriksa apakah Picu membaca Notion dengan benar:
+
+```bash
+python3 dev/production.py compare
+```
 
 ## Token
 
@@ -111,7 +125,8 @@ Langkahnya di Shortcuts:
 1. **Ask for Input**, tipe Text, pertanyaan "Task baru".
 2. **Get Contents of URL** dengan URL `https://api.notion.com/v1/pages`, Method **POST**.
 3. Headers: `Authorization` = `Bearer TOKEN_IPHONE`, `Notion-Version` = `2026-12-01`.
-4. Request Body **File**, isinya aksi **Text** berikut. Ganti `ID_TASK_TRACKER` dengan data source ID, dan
+4. Request Body **File**, isinya aksi **Text** berikut. Ganti `ID_TASK_TRACKER` dengan data source ID (nilai `tasks` di
+   `config.json`), dan
    `INPUT` dengan variabel dari langkah 1:
 
 ```json
