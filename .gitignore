@@ -1,0 +1,9 @@
+.DS_Store
+__pycache__/
+node_modules/
+target/
+dist/
+*.db
+*.db-shm
+*.db-wal
+dev/test-ids.json
