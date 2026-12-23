@@ -30,7 +30,8 @@
   --glass: light-dark(rgb(255 255 255 / 0.9), rgb(31 32 35 / 0.88));
   --sheet: light-dark(#ffffff, #2a2c30);
   --card: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.08);
-  --sidebar: 240px;
+  /* The list keeps at least 360px. */
+  --sidebar: min(var(--sidebar-chosen, 240px), 100vw - 360px);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.08), 0 20px 56px rgb(0 0 0 / 0.24);
   font: 14px/20px -apple-system, BlinkMacSystemFont, sans-serif;

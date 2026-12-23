@@ -70,6 +70,8 @@
   let atLogin = $state(false)
   /** Height of the bar the list scrolls under. */
   let top = $state(56)
+  /** Chosen width. The CSS shows less of it when the window is too narrow. */
+  let sidebar = $state(Number(localStorage.getItem('sidebar')) || 240)
 
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
@@ -422,6 +424,21 @@
     event.preventDefault()
   }
 
+  $effect(() => document.documentElement.style.setProperty('--sidebar-chosen', `${sidebar}px`))
+
+  /** Keeps 360px for the list, like `--sidebar` in app.css. */
+  function resize(width: number) {
+    sidebar = Math.round(Math.max(180, Math.min(width, innerWidth - 360)))
+    localStorage.setItem('sidebar', String(sidebar))
+  }
+
+  function onresizekey(event: KeyboardEvent & { currentTarget: HTMLElement }) {
+    const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
+    if (!step) return
+    event.preventDefault()
+    resize(event.currentTarget.parentElement!.offsetWidth + step)
+  }
+
   /** Renders the next batch when the end of a long list comes into view. */
   function more(sentinel: HTMLElement) {
     const observer = new IntersectionObserver((entries) => {
@@ -528,6 +545,26 @@
       <Icon name={statusIcon(status.state)} />
       <span class="name">{statusText(status)}</span>
     </button>
+    <!-- A focusable separator is a widget in ARIA; Svelte only knows the static kind. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Lebar sidebar"
+      aria-valuenow={sidebar}
+      aria-valuemin={180}
+      tabindex="0"
+      onpointerdown={(event) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onpointermove={(event) => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event.clientX)
+      }}
+      onkeydown={onresizekey}
+    ></div>
   </aside>
 
   <main>
@@ -650,6 +687,7 @@
   }
 
   aside {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
@@ -661,7 +699,17 @@
   .drag {
     /* Room for the window buttons. */
     flex: none;
-    height: 40px;
+    height: 52px;
+  }
+
+  .resize {
+    position: absolute;
+    z-index: 2;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    width: 8px;
+    cursor: col-resize;
   }
 
   nav {
@@ -771,6 +819,7 @@
   }
 
   main {
+    container-type: inline-size;
     position: relative;
     min-width: 0;
     min-height: 0;
@@ -951,11 +1000,7 @@
     color: inherit;
   }
 
-  @media (max-width: 720px) {
-    .app {
-      --sidebar: 200px;
-    }
-
+  @container (max-width: 520px) {
     header {
       padding-inline: 16px;
     }
