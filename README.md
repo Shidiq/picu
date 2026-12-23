@@ -54,7 +54,7 @@ Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke
 - Task yang sudah ada dijadikan sub task lewat "Task induk" di form edit: ketik sebagian judul induknya, lalu Enter.
   Proyeknya mengikuti induk, dan bisa diganti sebelum disimpan. Kosongkan kolomnya untuk melepas.
 - Sub task adalah task biasa di Notion, terhubung lewat property relasi `Parent task`. Satu tingkat saja.
-- Di Inbox, Menunggu, dan proyek, sub task tampil di bawah induknya. Di daftar lain, nama induknya tertulis di baris.
+- Di Inbox, Menunggu, Semua, dan proyek, sub task tampil di bawah induknya. Di daftar lain, nama induknya tertulis di baris.
 - Menyelesaikan atau memindahkan induk di Picu ikut berlaku untuk sub task yang masih aktif. `⌘Z` mengembalikan semuanya.
   Jika induk diselesaikan di Notion, sub task tetap aktif.
 - Task berulang berikutnya dibuat tanpa sub task.

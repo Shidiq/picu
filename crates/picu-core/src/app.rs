@@ -209,7 +209,7 @@ impl App {
             Command::View { view } => {
                 let tasks = self.store.view(&view, today)?;
                 let tasks = match view {
-                    View::Inbox | View::Waiting | View::Project(_) => nest(tasks),
+                    View::Inbox | View::Waiting | View::All | View::Project(_) => nest(tasks),
                     // Ordered by date or by match, which a parent would break up.
                     _ => tasks.into_iter().map(|task| (task, false)).collect(),
                 };
@@ -621,6 +621,7 @@ mod tests {
         let inbox = json!({ "kind": "inbox" });
         let family = is(&[("lain", false), ("induk", false), ("dua", true), ("satu", true)]);
         assert_eq!(show(&mut app, inbox.clone()), family);
+        assert_eq!(show(&mut app, json!({ "kind": "all" })), family);
         // Lists by date stay flat and name the parent instead.
         assert_eq!(view(&mut app, "today")[0]["parent_title"], "induk");
 

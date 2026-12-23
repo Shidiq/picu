@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 
 export type View =
-  | { kind: 'inbox' | 'today' | 'upcoming' | 'waiting' | 'completed' }
+  | { kind: 'inbox' | 'today' | 'upcoming' | 'waiting' | 'all' | 'completed' }
   | { kind: 'project' | 'search'; arg: string }
 
 export interface Task {
@@ -40,7 +40,7 @@ export interface Project {
 
 export interface Sidebar {
   today: string
-  counts: { inbox: number; today: number; upcoming: number; waiting: number }
+  counts: { inbox: number; today: number; upcoming: number; waiting: number; all: number }
   projects: Project[]
   /** Whether Notion has the property that links subtasks. */
   subtasks: boolean

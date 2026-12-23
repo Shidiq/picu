@@ -19,11 +19,12 @@
   --low: light-dark(#3a6fb5, #86b0e8);
   /* The row the keyboard acts on. */
   --select: light-dark(#dbe8fc, #2b3b54);
-  /* The five lists. The only other colors, and only in their icons. */
+  /* The six lists. The only other colors, and only in their icons. */
   --inbox: light-dark(#2f7de1, #5b9df2);
   --today: light-dark(#eda600, #f5c02e);
   --upcoming: light-dark(#e0405a, #f4687e);
   --waiting: light-dark(#7a6bb8, #a698dc);
+  --all: light-dark(#21808f, #5bb8c6);
   --completed: light-dark(#2f9e63, #58bd86);
   /* Chrome that content scrolls under. Readable even where the blur is missing. */
   --glass: light-dark(rgb(255 255 255 / 0.9), rgb(31 32 35 / 0.88));

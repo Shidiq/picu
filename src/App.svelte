@@ -42,6 +42,7 @@
     { kind: 'today', name: 'Hari ini' },
     { kind: 'upcoming', name: 'Mendatang' },
     { kind: 'waiting', name: 'Menunggu' },
+    { kind: 'all', name: 'Semua' },
     { kind: 'completed', name: 'Selesai' },
   ] as const
   const EMPTY: Record<View['kind'], string> = {
@@ -49,6 +50,7 @@
     today: 'Tidak ada task untuk hari ini. Tekan A untuk menambah.',
     upcoming: 'Tidak ada task dalam 7 hari ke depan',
     waiting: 'Tidak ada task yang sedang ditunggu',
+    all: 'Tidak ada task aktif. Tekan A untuk menambah.',
     completed: 'Belum ada task yang selesai dalam 7 hari terakhir',
     project: 'Belum ada task aktif di sini. Tekan A untuk menambah.',
     search: 'Tidak ada task yang cocok. Coba kata lain, atau tekan Esc.',

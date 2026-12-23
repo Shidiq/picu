@@ -476,6 +476,9 @@ async fn views_select_and_order_tasks() {
     add("delegasi", day(0), Some("Delegate"));
     let done = add("Selesai", None, None);
     store.edit(&done, Fields::complete).unwrap();
+    let mut in_project = Fields::new("berproyek");
+    in_project.projects = vec!["p".into()];
+    store.create(in_project).unwrap();
 
     let titles = |view: View| -> Vec<String> {
         store.view(&view, today()).unwrap().into_iter().map(|t| t.fields.title).collect()
@@ -484,6 +487,11 @@ async fn views_select_and_order_tasks() {
     assert_eq!(titles(View::Upcoming), ["besok", "minggu depan"]);
     assert_eq!(titles(View::Waiting), ["tunggu"]);
     assert_eq!(titles(View::Inbox).len(), 6);
+    let mut all = titles(View::All);
+    assert_eq!(all[..5], ["telat", "hari ini", "besok", "minggu depan", "terlalu jauh"]);
+    all[5..].sort();
+    assert_eq!(all[5..], ["berproyek", "tunggu"]);
+    assert_eq!(store.counts(today()).unwrap().all, 7);
     assert_eq!(titles(View::Search("SELE".into())), ["Selesai"]);
     let mut completed = titles(View::Completed);
     completed.sort();

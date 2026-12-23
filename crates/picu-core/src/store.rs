@@ -96,6 +96,8 @@ pub enum View {
     /// Active tasks due in the 7 days after today.
     Upcoming,
     Waiting,
+    /// Every active task.
+    All,
     /// A project or an area; both are Project Tracker rows.
     Project(String),
     /// Completed in the last 7 days.
@@ -110,6 +112,7 @@ pub struct Counts {
     pub today: u32,
     pub upcoming: u32,
     pub waiting: u32,
+    pub all: u32,
     pub projects: BTreeMap<String, u32>,
 }
 
@@ -380,6 +383,7 @@ impl Store {
             counts.today += u32::from(shows(&View::Today, &task, today));
             counts.upcoming += u32::from(shows(&View::Upcoming, &task, today));
             counts.waiting += u32::from(shows(&View::Waiting, &task, today));
+            counts.all += u32::from(shows(&View::All, &task, today));
             for project in &task.fields.projects {
                 *counts.projects.entry(project.clone()).or_default() += 1;
             }
@@ -693,6 +697,7 @@ fn shows(view: &View, task: &Task, today: NaiveDate) -> bool {
         View::Today => active && due.is_some_and(|d| d <= today),
         View::Upcoming => active && due.is_some_and(|d| d > today && d <= today + Days::new(7)),
         View::Waiting => active && f.status.as_deref() == Some("Waiting for"),
+        View::All => active,
         View::Project(id) => active && f.projects.contains(id),
         View::Completed => {
             let week_ago = now_ms() - 7 * 24 * 3600 * 1000;
