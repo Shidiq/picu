@@ -22,8 +22,8 @@ The test setup lives in `~/Library/Application Support/id.picu.desktop/uji`. **A
 production data**, so run every trial with `PICU_DIR` set to that folder. Never put a test `picu.db` next to the production
 `config.json`: its outbox and page IDs belong to another database.
 
-The Todoist mirror (2026-12-27) is off by default and has not run in production yet. It added a third migration: older
-builds refuse a migrated `picu.db`, and the one in `uji` is migrated. Trials use the Todoist project "Picu Uji",
+The Todoist mirror is off by default and has been on in production since 2026-12-27. It added a third migration: older
+builds refuse a migrated `picu.db`, and both production and `uji` are migrated. Trials use the Todoist project "Picu Uji",
 production uses "Picu". Never send commands to anything else in the user's Todoist account.
 
 ## Architecture
