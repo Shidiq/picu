@@ -9,7 +9,7 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 2. Tasks are never lost or duplicated: offline, force quit and Notion errors included.
 3. Production is for the installed app only (approved 2026-12-22). Development, tests and trials use the test databases.
 4. Never trash pages or change the schema in production without the user's approval.
-5. The Notion token lives only in the macOS Keychain. Never in files, logs, arguments, git or chat.
+5. The Notion and Todoist tokens live only in the macOS Keychain. Never in files, logs, arguments, git or chat.
 
 `Decluter` is the real option name. Do not correct it.
 
@@ -22,10 +22,16 @@ The test setup lives in `~/Library/Application Support/id.picu.desktop/uji`. **A
 production data**, so run every trial with `PICU_DIR` set to that folder. Never put a test `picu.db` next to the production
 `config.json`: its outbox and page IDs belong to another database.
 
+The Todoist mirror (2026-12-27) is off by default and has not run in production yet. It added a third migration: older
+builds refuse a migrated `picu.db`, and the one in `uji` is migrated. Trials use the Todoist project "Picu Uji",
+production uses "Picu". Never send commands to anything else in the user's Todoist account.
+
 ## Architecture
 
 - `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
   `notion` (HTTP, error classification, property mapping), `sync` (engine and run loop). No Tauri dependency.
+- `picu-core::todoist`: `Mirror` shows Today in one Todoist project and takes back ticks. State: table `todoist` and the
+  `todoist` key in `meta`. Independent of `sync`: own connection, own lock (`picu.todoist.lock`), never the outbox.
 - `picu-core::app`: every UI action as one serializable `Command`, plus the undo stack.
 - `picu-core::parser`: one typed line to a task, Indonesian and English. Pure; every rule has a row in its test tables.
 - `crates/picu-cli`: developer CLI. It reads the same Keychain item as the app.
@@ -33,7 +39,9 @@ production data**, so run every trial with `PICU_DIR` set to that folder. Never 
 - `src-tauri`: the shell. One `call` command, events `status`, `changed` and `undo`, and a thread for the engine.
   `quick`: the Quick Add panel (a non-activating `NSPanel`, preloaded and hidden) and its global shortcut, kept in
   `config.json`. `reminders`: notifications scheduled with macOS itself, no timer. `refresh` in `main` updates both
-  the menu bar count and the reminders after every change. `login`: a launch agent that runs `open … --hidden`.
+  the menu bar count and the reminders after every change. `todoist`: the mirror's thread, switch and status event.
+  `config`: the only writer of `config.json`; it keeps every other setting.
+  `login`: a launch agent that runs `open … --hidden`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
 
 Invariants to keep:
@@ -59,6 +67,14 @@ Invariants to keep:
   (`Engine::settle_parent`).
   Closing or moving a parent here takes its active subtasks along in the same transaction (`Store::edit_family`).
 - Offsets between the parser and the UI are UTF-16.
+- Todoist: no queue. `Mirror::plan` compares `View::Today` with `sent`, what Todoist last accepted. A command is saved
+  with its UUID before it leaves and repeated word for word until its outcome is known. After 13 days Todoist may have
+  forgotten the UUID, so a create is matched by text and age instead (`renew_old_commands`).
+- Todoist: the order of `Mirror::round` protects ticks. Creates of unknown outcome, then the pull, then everything else.
+- Todoist: only explicit proof (`checked`, or `completed` in the activity log) completes a task. An item that is missing
+  or deleted never does. A tick and the end of its mapping are one transaction (`store::complete`).
+- Todoist: commands name only items from the table, and none is closed or deleted while it has subtasks there.
+- Todoist: a lost project halts the mirror until the user retries. It is never recreated silently.
 - No CSS animation may start from invisible: WebKit freezes it while the window is covered.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
@@ -73,6 +89,21 @@ Invariants to keep:
 - A trashed page is still readable by ID, with `in_trash: true`.
 - Seen once (2026-12-22): trashing answered 200 and the page left query results, yet a direct read still showed it live.
 - No idempotency header is documented, so `Client ID` stays the duplicate protection.
+
+## Todoist facts verified on 2026-12-27 (`/api/v1`)
+
+- Repeating a UUID answers `ok` with the same `temp_id_mapping` and applies nothing. Remembered for at least 14 days (docs).
+- An incremental sync reports finished items with `checked: true`. A deleted item comes back blank, its tick included, so
+  a tick that crossed our delete shows only in `activities`. That log lags (4 to 23 s seen); once it shows `deleted`,
+  the earlier events were there too.
+- A full sync leaves out finished and deleted items alike. `tasks/{id}` tells them apart: finished ones answer 200,
+  against the docs, and deleted ones 404.
+- `item_complete` and `item_delete` take subtasks along. On a deleted item both answer `ok`, `item_update` answers
+  `ITEM_NOT_FOUND`.
+- Titles are cut at 2,048 characters and descriptions at 16,383, without an error. `p1`, `#x` and `@x` stay plain text.
+- Archiving a project keeps its items: they come back when it is restored.
+- Limits: 100 commands per request (tried); 1,000 partial and 100 full syncs per 15 minutes, 1 MiB per request (docs).
+- The free plan allows 5 projects. Creating "Picu" needs a free one.
 
 ## Keychain and signing (corrected 2026-12-22 on the login keychain)
 
@@ -104,6 +135,8 @@ view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to li
 
 - Store the token (hidden prompt): `security add-generic-password -U -s picu-notion -a notion -w`
 - Delete the token: `security delete-generic-password -s picu-notion -a notion`
+- The same for Todoist: item `picu-todoist`, account `todoist`
+- Mirror tests alone: `cargo test -p picu-core --test todoist`
 - Check the connection: `python3 dev/notion_probe.py check`
 - Re-run the API proof: `python3 dev/notion_probe.py prove`. `check` and `prove` now stop on purpose, because the
   connection can see production

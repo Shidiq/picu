@@ -59,6 +59,40 @@ Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke
   Jika induk diselesaikan di Notion, sub task tetap aktif.
 - Task berulang berikutnya dibuat tanpa sub task.
 
+## Todoist
+
+Picu bisa menampilkan task Hari ini di satu project Todoist, misalnya supaya bisa dicentang dari HP. Fitur ini mati
+sejak awal. Untuk menyalakannya:
+
+1. Ambil token API di <https://app.todoist.com/app/settings/integrations>. Simpan dengan perintah di bagian
+   [Token](#token).
+2. Pastikan masih ada kuota project. Akun gratis dibatasi 5, dan Picu membuat satu project bernama "Picu".
+   Jika project dengan nama itu sudah ada, Picu memakainya.
+3. Pilih `⌘K`, "Kirim Hari ini ke Todoist". Perintah yang sama mematikannya lagi.
+
+Dari Picu ke Todoist:
+
+- Yang dikirim adalah isi Hari ini, termasuk yang terlambat: judul, catatan, tenggat, dan prioritas.
+  Sub task dan task berulang tampil sebagai task biasa.
+- Task yang selesai di Picu ikut selesai di Todoist. Task yang keluar dari Hari ini dihapus dari sana.
+- Item yang kamu beri sub task di Todoist tidak dihapus atau diselesaikan, karena sub task itu akan ikut terkena.
+  Alasannya tampil di status.
+
+Dari Todoist ke Picu:
+
+- Hanya centang yang dibaca, paling lama 1 menit kemudian selama Picu berjalan. Task selesai di Picu, lalu di Notion.
+- Perubahan judul, tanggal, atau prioritas di Todoist diabaikan, begitu juga task yang dibuat langsung di sana.
+- Menghapus item di Todoist tidak menyelesaikan task-nya. Item itu baru dikirim lagi besok, jika masih masuk Hari ini.
+
+Saat dimatikan, item yang sudah ada di Todoist dibiarkan. Gangguan Todoist tidak memengaruhi sinkronisasi Notion;
+statusnya punya baris sendiri di kiri bawah.
+
+Nama project bisa diganti di `config.json` saat Picu tertutup:
+
+```json
+"todoist": { "project": "Picu", "enabled": true }
+```
+
 ## Memasang dan memperbarui
 
 Butuh Xcode Command Line Tools, Rust 1.90 atau lebih baru, dan Node dengan Corepack.
@@ -78,7 +112,13 @@ dev/install.sh
 ```
 
 Skrip ini membangun aplikasi, menutup Picu, mengganti `/Applications/Picu.app`, lalu membukanya lagi.
-Data tidak tersentuh.
+Data tidak tersentuh, tetapi versi baru bisa memperbarui susunan `picu.db`, dan setelah itu versi lama tidak bisa
+membukanya. Versi dengan fitur Todoist termasuk yang begitu. Cadangkan dulu saat Picu tertutup dan statusnya
+"Tersinkron":
+
+```bash
+cp -Rp ~/Library/Application\ Support/id.picu.desktop ~/Desktop/picu-cadangan
+```
 
 Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di menu bar tanpa jendela.
 
@@ -87,14 +127,18 @@ Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di men
 | Apa | Di mana |
 | :--- | :--- |
 | Database lokal | `~/Library/Application Support/id.picu.desktop/picu.db` |
-| ID database Notion dan pintasan | `~/Library/Application Support/id.picu.desktop/config.json` |
+| ID database Notion, pintasan, dan project Todoist | `~/Library/Application Support/id.picu.desktop/config.json` |
 | Cadangan Notion sebelum Picu mulai menulis (JSON) | `~/Library/Application Support/id.picu.desktop/backup/` |
 | Data database uji | `~/Library/Application Support/id.picu.desktop/uji/` |
 | Token Notion | Keychain login, item `picu-notion` |
+| Token Todoist | Keychain login, item `picu-todoist` |
 | Buka saat login | `~/Library/LaunchAgents/id.picu.desktop.login.plist` |
 
 Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status di kiri bawah "Tersinkron": semua task ditarik ulang dari Notion.
 Perubahan yang masih "menunggu" hanya ada di berkas itu.
+
+Catatan tentang item mana milik task mana di Todoist juga hanya ada di sana. Jika `picu.db` dihapus, atau diganti
+cadangan lama, item di Todoist bisa ganda. Hapus dulu isi project "Picu" di Todoist sebelum menyalakannya lagi.
 
 Membuat cadangan baru kedua database (hanya membaca Notion; isi page di bawah property tidak ikut):
 
@@ -116,9 +160,15 @@ Simpan atau ganti token. Perintah ini meminta token tanpa menampilkannya:
 security add-generic-password -U -s picu-notion -a notion -w
 ```
 
+Untuk Todoist:
+
+```bash
+security add-generic-password -U -s picu-todoist -a todoist -w
+```
+
 Lalu tutup dan buka lagi Picu.
 
-Mencabut token:
+Mencabut token Notion:
 
 1. Buka <https://www.notion.so/profile/integrations>, pilih connection Picu, lalu ganti (refresh) atau hapus
    secret-nya. Token lama langsung tidak berlaku.
@@ -126,6 +176,13 @@ Mencabut token:
 
 ```bash
 security delete-generic-password -s picu-notion -a notion
+```
+
+Token Todoist dikelola di <https://app.todoist.com/app/settings/integrations>. Token itu membuka seluruh akun Todoist, bukan hanya
+project "Picu". Hapus salinannya dari Mac:
+
+```bash
+security delete-generic-password -s picu-todoist -a todoist
 ```
 
 Batas keamanannya: Picu membaca token lewat program `security` bawaan macOS, sehingga program lain yang berjalan
@@ -167,8 +224,11 @@ Shortcuts. Task masuk ke Inbox dengan status Not started; teksnya tidak dibaca p
 
 ## Jika ada masalah
 
-Status sinkronisasi ada di kiri bawah jendela. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca
+Status sinkronisasi ada di kiri bawah jendela, satu baris untuk Notion dan satu untuk Todoist jika aktif. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca
 catatan konflik (nilai Notion yang tertimpa perubahanmu).
+
+Jika project di Todoist dihapus atau diarsipkan, kiriman ke sana berhenti sampai kamu memilih "Coba lagi". Picu lalu
+memakai project dengan nama itu jika ada, atau membuatnya lagi.
 
 Catatan untuk pengembangan ada di `CLAUDE.md`.
 
