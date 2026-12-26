@@ -5,6 +5,7 @@
   let {
     details,
     status,
+    mirror,
     projects,
     today,
     onretry,
@@ -13,6 +14,8 @@
   }: {
     details: Details
     status: Status
+    /** Null while the Todoist mirror is off. */
+    mirror: Status | null
     projects: Project[]
     today: string
     onretry: () => void
@@ -71,6 +74,19 @@
           </li>
         {/each}
       </ul>
+    {/if}
+
+    {#if mirror}
+      <h2>Todoist</h2>
+      {#if mirror.state === 'failed'}
+        <p class="reason">{mirror.reason}</p>
+      {:else if mirror.state === 'offline'}
+        <p>Tidak ada koneksi ke Todoist. Task Hari ini dikirim saat koneksi kembali.</p>
+      {:else if mirror.state === 'pending'}
+        <p>Task Hari ini sedang disamakan dengan Todoist.</p>
+      {:else}
+        <p>Task Hari ini sudah sama di Todoist.</p>
+      {/if}
     {/if}
 
     <h2>Konflik</h2>

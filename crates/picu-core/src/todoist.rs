@@ -166,6 +166,8 @@ pub struct Mirror {
     /// Bumped whenever a task was completed from Todoist.
     changes: watch::Sender<u64>,
     failures: u32,
+    /// A round went through, so the status is more than a guess.
+    synced_once: bool,
     /// The user asked to go on after the project was lost.
     relink: bool,
     /// Held for the mirror's lifetime: two of them could give one task two items.
@@ -191,6 +193,7 @@ impl Mirror {
             status: watch::Sender::new(Status::Synced),
             changes: watch::Sender::new(0),
             failures: 0,
+            synced_once: false,
             relink: false,
             _lock: lock,
         };
@@ -221,7 +224,9 @@ impl Mirror {
         self.pull(&project, today).await?;
         self.check_removed().await?;
         self.prepare(&project, today).await?;
-        self.send_commands(false, today).await
+        self.send_commands(false, today).await?;
+        self.synced_once = true;
+        Ok(())
     }
 
     // ---- project ---------------------------------------------------------------------
@@ -298,7 +303,9 @@ impl Mirror {
 
     fn lost(&self) -> MirrorError {
         let name = &self.config.project;
-        MirrorError::Fatal(format!("Project \"{name}\" dihapus atau diarsipkan di Todoist"))
+        MirrorError::Fatal(format!(
+            "Project \"{name}\" dihapus atau diarsipkan di Todoist. Coba lagi untuk membuatnya kembali"
+        ))
     }
 
     // ---- Todoist to Picu -------------------------------------------------------------
@@ -685,7 +692,7 @@ impl Mirror {
             }
             // A hiccup is not worth alarming anyone about, a lasting one is.
             (Some(error), _) if self.failures >= 3 => Status::Failed { count, reason: error.to_string() },
-            _ if count > 0 => Status::Pending { count },
+            _ if count > 0 || !self.synced_once => Status::Pending { count },
             _ => Status::Synced,
         };
         self.status.send_if_modified(|current| {
@@ -704,7 +711,7 @@ impl Mirror {
     }
 
     /// Runs until every signal sender is gone.
-    pub async fn run(mut self, mut signals: mpsc::UnboundedReceiver<Signal>) {
+    pub async fn run(mut self, signals: &mut mpsc::UnboundedReceiver<Signal>) {
         let mut next = Instant::now();
         let mut trouble: Option<MirrorError> = None;
         loop {

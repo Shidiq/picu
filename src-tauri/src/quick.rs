@@ -7,7 +7,6 @@ use std::sync::{Mutex, PoisonError};
 use objc2::MainThreadMarker;
 use objc2_app_kit::{NSPanel, NSScreen};
 use objc2_foundation::{NSPoint, NSRect, NSSize};
-use serde_json::{Value, json};
 use tauri::utils::config::BackgroundThrottlingPolicy;
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewUrl};
 use tauri_nspanel::{CollectionBehavior, ManagerExt, PanelBuilder, PanelLevel, StyleMask};
@@ -99,7 +98,8 @@ pub fn shortcut(app: AppHandle, state: State<Keys>, keys: Option<String>) -> Res
             }
             *current = Ok(new);
             let dir = crate::data_dir(&app).map_err(|e| e.to_string())?;
-            save(&dir, &keys).map_err(|e| format!("Pintasan aktif, tetapi tidak tersimpan: {e}"))?;
+            crate::config::set(&dir, "shortcut", keys.into())
+                .map_err(|e| format!("Pintasan aktif, tetapi tidak tersimpan: {e}"))?;
         }
     }
     current.as_ref().map(readable).map_err(Clone::clone)
@@ -116,23 +116,9 @@ fn register(app: &AppHandle, keys: Shortcut) -> Result<(), String> {
 }
 
 fn saved(dir: &Path) -> Result<Shortcut, String> {
-    let config = std::fs::read(dir.join("config.json")).unwrap_or_default();
-    let config: Value = serde_json::from_slice(&config).unwrap_or_default();
+    let config = crate::config::read(dir).unwrap_or_default();
     let keys = config["shortcut"].as_str().unwrap_or("Control+Alt+Space");
     keys.parse().map_err(|_| format!("Pintasan {keys} di config.json tidak dikenali"))
-}
-
-fn save(dir: &Path, keys: &str) -> std::io::Result<()> {
-    let path = dir.join("config.json");
-    let mut config: Value = match std::fs::read(&path) {
-        Ok(bytes) => serde_json::from_slice(&bytes)?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
-        Err(e) => return Err(e),
-    };
-    config["shortcut"] = keys.into();
-    let new = path.with_extension("new");
-    std::fs::write(&new, serde_json::to_vec_pretty(&config)?)?;
-    std::fs::rename(new, path)
 }
 
 fn readable(keys: &Shortcut) -> String {

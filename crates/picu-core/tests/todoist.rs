@@ -559,7 +559,7 @@ async fn run_loop_sends_on_signal_pulls_on_focus_and_halts_on_a_bad_token() {
     let s = Setup::new().await;
     let (mut store, mirror) = s.open();
     let mut status = mirror.status();
-    let (signals, rx) = tokio::sync::mpsc::unbounded_channel();
+    let (signals, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let ui = async {
         s.until(|t| t.projects.len() == 1).await;
         let id = store.create(due("a", today())).unwrap();
@@ -584,5 +584,7 @@ async fn run_loop_sends_on_signal_pulls_on_focus_and_halts_on_a_bad_token() {
         status.wait_for(|s| *s == Status::Synced).await.unwrap();
         drop(signals);
     };
-    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(mirror.run(rx), ui) }).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(mirror.run(&mut rx), ui) })
+        .await
+        .unwrap();
 }

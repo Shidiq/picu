@@ -1,8 +1,10 @@
 //! Desktop shell: windows, menu bar, the command bridge, and a thread that runs the sync engine.
 
+mod config;
 mod login;
 mod quick;
 mod reminders;
+mod todoist;
 
 use std::path::{Path, PathBuf};
 use std::process::Command as Process;
@@ -15,6 +17,7 @@ use serde_json::Value;
 use tauri::menu::{HELP_SUBMENU_ID, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WindowEvent};
+use todoist::Todoist;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 struct Shell {
@@ -24,8 +27,8 @@ struct Shell {
 }
 
 impl Shell {
+    /// Tells the Notion engine. It only goes away when the process does.
     fn signal(&self, signal: Signal) {
-        // The engine only goes away when the process does.
         let _ = self.signals.send(signal);
     }
 }
@@ -39,6 +42,7 @@ fn call(window: WebviewWindow, shell: State<Shell>, command: Command) -> Result<
     let result = result.map_err(|e| e.to_string())?;
     if let Some(signal) = signal {
         shell.signal(signal);
+        window.state::<Todoist>().signal(signal);
         refresh(window.app_handle());
         if window.label() == "quick" {
             let _ = window.emit_to("main", "changed", ());
@@ -160,6 +164,7 @@ fn main() {
             tray(app.handle())?;
             reminders::setup(app.handle());
             refresh(app.handle());
+            todoist::setup(app.handle(), &dir)?;
             let handle = app.handle().clone();
             if !hidden {
                 show(app.handle());
@@ -172,7 +177,10 @@ fn main() {
             WindowEvent::Focused(false) if window.label() == "quick" => {
                 quick::quick_hide(window.app_handle().clone());
             }
-            WindowEvent::Focused(true) => window.state::<Shell>().signal(Signal::Focused),
+            WindowEvent::Focused(true) => {
+                window.state::<Shell>().signal(Signal::Focused);
+                window.state::<Todoist>().signal(Signal::Focused);
+            }
             WindowEvent::CloseRequested { api, .. } => {
                 // Like other Mac apps, closing the window keeps the app and its sync alive.
                 api.prevent_close();
@@ -188,7 +196,8 @@ fn main() {
             login::login_item,
             quick::quick_hide,
             quick::quick_resize,
-            quick::shortcut
+            quick::shortcut,
+            todoist::todoist
         ])
         .build(tauri::generate_context!())
         .expect("failed to start");
@@ -231,6 +240,7 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
                     tokio::spawn(async move {
                         while changes.changed().await.is_ok() {
                             changed(&handle);
+                            handle.state::<Todoist>().signal(Signal::Changed);
                         }
                     });
                     return engine.run(signals).await;

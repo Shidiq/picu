@@ -16,6 +16,7 @@
     native,
     openInNotion,
     shortcut,
+    todoist,
     type Added,
     type Command,
     type Completed,
@@ -61,6 +62,8 @@
   let rows = $state.raw<Task[]>([])
   let side = $state.raw<Sidebar | null>(null)
   let status = $state.raw<Status>({ state: 'synced' })
+  /** Null while the Todoist mirror is off. */
+  let mirror = $state.raw<Status | null>(null)
   let dialog = $state.raw<Dialog | null>(null)
   let toast = $state.raw<{ text: string; undo: boolean; error: boolean } | null>(null)
   let currentId = $state<string | null>(null)
@@ -272,6 +275,19 @@
     }
   }
 
+  async function toggleTodoist() {
+    try {
+      mirror = await todoist(!mirror)
+      say(
+        mirror
+          ? 'Task Hari ini dikirim ke Todoist. Centang di sana menyelesaikan task di sini'
+          : 'Sinkronisasi Todoist dimatikan. Item yang sudah ada di sana dibiarkan',
+      )
+    } catch (error) {
+      say(String(error), { error: true })
+    }
+  }
+
   async function showDetails() {
     dialog = { kind: 'details', details: await call<SyncDetails>({ cmd: 'details' }) }
   }
@@ -348,6 +364,9 @@
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
+      ...(native
+        ? [{ label: 'Kirim Hari ini ke Todoist', hint: mirror ? 'aktif' : 'nonaktif', run: toggleTodoist }]
+        : []),
       { label: 'Tutorial', run: () => showHelp('tutorial') },
       { label: 'Daftar pintasan keyboard', hint: '⌘/', run: () => showHelp('keys') },
       { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
@@ -456,7 +475,7 @@
       case 'synced':
         return 'Tersinkron'
       case 'pending':
-        return `${status.count} menunggu`
+        return status.count ? `${status.count} menunggu` : 'Menyinkronkan'
       case 'offline':
         return status.count ? `Offline, ${status.count} menunggu` : 'Offline'
       case 'failed':
@@ -480,7 +499,13 @@
     else if (!dialog) undo()
   }
 
-  follow((next) => (status = next), load, undoFocused, showHelp)
+  follow(
+    (next) => (status = next),
+    (next) => (mirror = next),
+    load,
+    undoFocused,
+    showHelp,
+  )
   load()
   loginItem().then((on) => (atLogin = on))
   // Says so when another app already holds the Quick Add shortcut.
@@ -488,6 +513,13 @@
 </script>
 
 <svelte:window {onkeydown} onfocus={load} />
+
+{#snippet sync(status: Status, name: string)}
+  <button class={['sync', { failed: status.state === 'failed' }]} onclick={showDetails}>
+    <Icon name={statusIcon(status.state)} />
+    <span class="name">{name}{statusText(status)}</span>
+  </button>
+{/snippet}
 
 {#snippet group(name: string, area: boolean)}
   {#if listed(area).length}
@@ -541,10 +573,10 @@
       {@render group('Area', true)}
       {@render group('Proyek', false)}
     </nav>
-    <button class={['sync', { failed: status.state === 'failed' }]} onclick={showDetails}>
-      <Icon name={statusIcon(status.state)} />
-      <span class="name">{statusText(status)}</span>
-    </button>
+    {@render sync(status, '')}
+    {#if mirror}
+      {@render sync(mirror, 'Todoist: ')}
+    {/if}
     <!-- A focusable separator is a widget in ARIA; Svelte only knows the static kind. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -665,6 +697,7 @@
   <Details
     details={dialog.details}
     {status}
+    {mirror}
     {today}
     projects={side?.projects ?? []}
     onretry={() => run({ cmd: 'retry' }).then(closeDialog)}
