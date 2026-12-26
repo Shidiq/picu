@@ -63,6 +63,20 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
 -- The task that follows this one in a repeating series.
 ALTER TABLE tasks ADD COLUMN next_id TEXT;
 ",
+    "
+-- One Todoist item per task, with at most one command on its way. See `todoist`.
+-- No foreign key: the item must still be deleted after its task is gone.
+CREATE TABLE todoist (
+    task_id TEXT PRIMARY KEY,
+    item_id TEXT UNIQUE,
+    sent TEXT,
+    command TEXT,
+    command_at INTEGER,
+    failed TEXT,
+    removed_at INTEGER,
+    deleted_on TEXT
+) STRICT;
+",
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -155,7 +169,7 @@ pub(crate) struct Entry {
 }
 
 pub struct Store {
-    conn: Connection,
+    pub(crate) conn: Connection,
 }
 
 pub(crate) fn now_ms() -> i64 {
@@ -183,7 +197,7 @@ impl Store {
         Ok(Store { conn })
     }
 
-    fn write<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+    pub(crate) fn write<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let out = f(&tx)?;
         tx.commit()?;
@@ -223,39 +237,7 @@ impl Store {
         id: &str,
         change: impl FnOnce(&mut Fields),
     ) -> Result<Vec<(String, Patch)>> {
-        self.write(|tx| {
-            let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
-            let before = fields_of(tx, id)?;
-            let mut undo = vec![(id.to_owned(), edit(tx, id, change)?)];
-            let after = fields_of(tx, id)?;
-            let closed = !schema.is_complete(&before) && schema.is_complete(&after);
-            let moved = before.projects != after.projects;
-            if !closed && !moved {
-                return Ok(undo);
-            }
-            let mut stmt = tx.prepare(
-                "SELECT t.id, t.fields FROM tasks t JOIN tasks p ON p.id = ?1
-                 WHERE t.hidden IS NULL AND t.id <> p.id
-                   AND json_extract(t.fields, '$.parent') IN (p.id, p.page_id)",
-            )?;
-            let steps: Vec<(String, String)> =
-                stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
-            for (step, fields) in steps {
-                if schema.is_complete(&serde_json::from_str(&fields)?) {
-                    continue;
-                }
-                let patch = edit(tx, &step, |f| {
-                    if closed {
-                        (f.status, f.done) = (after.status.clone(), after.done);
-                    }
-                    if moved {
-                        f.projects = after.projects.clone();
-                    }
-                })?;
-                undo.push((step, patch));
-            }
-            Ok(undo)
-        })
+        self.write(|tx| edit_family(tx, id, change))
     }
 
     /// Applies undo patches, all or none.
@@ -462,12 +444,7 @@ impl Store {
     }
 
     pub(crate) fn set_meta(&mut self, key: &str, value: &impl Serialize) -> Result<()> {
-        self.conn.execute(
-            "INSERT INTO meta (key, value) VALUES (?1, ?2)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            params![key, serde_json::to_string(value)?],
-        )?;
-        Ok(())
+        set_meta(&self.conn, key, value)
     }
 
     /// The oldest entry that may be sent now. Later entries of a task wait for its first one.
@@ -753,6 +730,15 @@ fn meta<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>> 
     Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
 }
 
+pub(crate) fn set_meta(conn: &Connection, key: &str, value: &impl Serialize) -> Result<()> {
+    conn.execute(
+        "INSERT INTO meta (key, value) VALUES (?1, ?2)
+         ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        params![key, serde_json::to_string(value)?],
+    )?;
+    Ok(())
+}
+
 fn fields_of(tx: &Transaction, id: &str) -> Result<Fields> {
     let json: String = tx
         .query_row("SELECT fields FROM tasks WHERE id = ?1", [id], |r| r.get(0))
@@ -775,6 +761,53 @@ fn edit(tx: &Transaction, id: &str, change: impl FnOnce(&mut Fields)) -> Result<
         withdraw_next(tx, id, &before)?;
     }
     Ok(after.diff(&before))
+}
+
+fn edit_family(tx: &Transaction, id: &str, change: impl FnOnce(&mut Fields)) -> Result<Vec<(String, Patch)>> {
+    let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
+    let before = fields_of(tx, id)?;
+    let mut undo = vec![(id.to_owned(), edit(tx, id, change)?)];
+    let after = fields_of(tx, id)?;
+    let closed = !schema.is_complete(&before) && schema.is_complete(&after);
+    let moved = before.projects != after.projects;
+    if !closed && !moved {
+        return Ok(undo);
+    }
+    let mut stmt = tx.prepare(
+        "SELECT t.id, t.fields FROM tasks t JOIN tasks p ON p.id = ?1
+         WHERE t.hidden IS NULL AND t.id <> p.id
+           AND json_extract(t.fields, '$.parent') IN (p.id, p.page_id)",
+    )?;
+    let steps: Vec<(String, String)> =
+        stmt.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?;
+    for (step, fields) in steps {
+        if schema.is_complete(&serde_json::from_str(&fields)?) {
+            continue;
+        }
+        let patch = edit(tx, &step, |f| {
+            if closed {
+                (f.status, f.done) = (after.status.clone(), after.done);
+            }
+            if moved {
+                f.projects = after.projects.clone();
+            }
+        })?;
+        undo.push((step, patch));
+    }
+    Ok(undo)
+}
+
+/// Completes a task that was ticked elsewhere. One that is gone or already closed stays as it is.
+pub(crate) fn complete(tx: &Transaction, id: &str) -> Result<()> {
+    let schema: Schema = meta(tx, "schema")?.unwrap_or_default();
+    let json: Option<String> = tx
+        .query_row("SELECT fields FROM tasks WHERE id = ?1 AND hidden IS NULL", [id], |r| r.get(0))
+        .optional()?;
+    let Some(json) = json else { return Ok(()) };
+    if !schema.is_complete(&serde_json::from_str(&json)?) {
+        edit_family(tx, id, Fields::complete)?;
+    }
+    Ok(())
 }
 
 fn insert_new(tx: &Transaction, id: &str, fields: &Fields) -> Result<()> {
