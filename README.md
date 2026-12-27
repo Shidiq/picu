@@ -50,6 +50,8 @@ Panduan singkatnya ada di menu Help, "Tutorial".
 - `C` mengganti tampilan. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang
   bertanggal. Tombol "tanpa tanggal" membuka tugas yang tidak muncul di kisi.
 
+<img src="docs/board.png" width="980" alt="Kanban Hari ini: kartu tugas di kolom Backlog, In progress, dan Waiting for, serta kolom Selesai untuk melepas tugas">
+
 <img src="docs/calendar.png" width="980" alt="Tampilan kalender: tugas Desember dalam kisi bulan, yang terlambat berwarna merah lembut">
 
 ### Area dan proyek
