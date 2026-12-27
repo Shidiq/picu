@@ -18,6 +18,7 @@
         ['Quick Add di atas aplikasi apa pun', quickAdd],
         ['Semua perintah', '⌘K'],
         ['Urungkan', '⌘Z'],
+        ['Pengaturan', '⌘,'],
         ['Daftar pintasan ini', '⌘/'],
       ],
     },

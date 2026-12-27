@@ -66,6 +66,7 @@ Invariants to keep:
   The successor's ID derives from the finished task and the date. Reopening here takes back an untouched successor;
   reopening in Notion trashes nothing.
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
+- `src/lib/Settings.svelte` and the command list call the same functions in `App`. A new setting goes into both.
 - `src/lib/Composer.svelte` is the only task input. Quick Add (`#quick`) and the main window share it.
 - A subtask is a normal task whose `parent` field (Notion: the relation `Parent task`; in production
   it belongs to Notion's own sub-items feature, with `Sub-task` as its other side, which Picu ignores) names another one: by page ID,
@@ -122,6 +123,8 @@ Invariants to keep:
 - The hardened runtime needs the entitlement `personal-information.calendars` besides the usage text in `Info.plist`.
 - The permission survives rebuilds signed with "Picu Local Signing": it follows the certificate, not the `cdhash`.
 - Start trials with `open --env PICU_DIR=…`. A binary started from a terminal asks on behalf of the terminal.
+- To try the UI next to the installed app: `tauri build --config '{"productName":"Picu Uji","identifier":"id.picu.trial"}'`,
+  with another `shortcut` in the `config.json` of `uji`. Remove that bundle afterwards.
 - An all-day event must end at 23:59:59 of its last day. Midnight of that day loses it.
 - Title, emoji, times and notes survive Google in both directions. Events reach Google in seconds, while changes made in
   Google took up to 2 minutes to reach the Mac.

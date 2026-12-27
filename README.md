@@ -14,7 +14,7 @@ Semua data di gambar fiktif.
 
 | Tombol | Fungsi |
 | :--- | :--- |
-| `⌃⌥Spasi` | Quick Add di atas aplikasi apa pun (ubah lewat `⌘K`, "Ubah pintasan Quick Add") |
+| `⌃⌥Spasi` | Quick Add di atas aplikasi apa pun (ubah di Pengaturan) |
 | `A` | Tambah task di jendela utama |
 | `↑` `↓` atau `J` `K` | Berpindah |
 | `X` | Selesai, atau buka lagi |
@@ -24,6 +24,7 @@ Semua data di gambar fiktif.
 | `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |
 | `/` | Cari |
 | `⌘K` | Semua perintah |
+| `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Calendar, Todoist |
 | `⌘Z` | Urungkan |
 | `⌘O` | Buka page di Notion |
 | `⌘/` | Daftar semua pintasan, juga ada di menu Help |
@@ -68,7 +69,7 @@ sejak awal. Untuk menyalakannya:
    [Token](#token).
 2. Pastikan masih ada kuota project. Akun gratis dibatasi 5, dan Picu membuat satu project bernama "Picu".
    Jika project dengan nama itu sudah ada, Picu memakainya.
-3. Pilih `⌘K`, "Kirim Hari ini ke Todoist". Perintah yang sama mematikannya lagi.
+3. Nyalakan Todoist di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim Hari ini ke Todoist".
 
 Dari Picu ke Todoist:
 
@@ -101,8 +102,8 @@ jadi task tampil juga di iPhone dan iPad. Fitur ini mati sejak awal. Untuk menya
 1. Buat kalender baru bernama "Picu", misalnya di Google Calendar. Jangan dibagikan: judul task akan terbaca di sana.
 2. Pastikan kalender itu tampil di aplikasi Calendar di Mac. Jika belum, aktifkan akunnya di System Settings > Internet
    Accounts.
-3. Pilih `⌘K`, "Kirim task ke Calendar", lalu **Allow Full Access** saat macOS bertanya. Perintah yang sama
-   mematikannya lagi.
+3. Nyalakan Calendar di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim task ke Calendar". Pilih **Allow Full Access** saat
+   macOS bertanya.
 
 Yang tampil:
 
@@ -152,7 +153,7 @@ membukanya. Versi dengan fitur Todoist termasuk yang begitu. Cadangkan dulu saat
 cp -Rp ~/Library/Application\ Support/id.picu.desktop ~/Desktop/picu-cadangan
 ```
 
-Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di menu bar tanpa jendela.
+Buka otomatis saat login: Pengaturan (`⌘,`), "Buka Picu saat login". Picu akan mulai di menu bar tanpa jendela.
 
 ## Lokasi data
 

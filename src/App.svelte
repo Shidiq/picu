@@ -7,6 +7,7 @@
   import Keys from './lib/Keys.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
+  import Settings from './lib/Settings.svelte'
   import Shortcut from './lib/Shortcut.svelte'
   import Tutorial from './lib/Tutorial.svelte'
   import {
@@ -37,7 +38,7 @@
     | { kind: 'edit'; task: Task }
     | { kind: 'details'; details: SyncDetails }
     | { kind: 'shortcut' }
-    | { kind: 'tutorial' | 'keys' }
+    | { kind: 'settings' | 'tutorial' | 'keys' }
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -314,7 +315,7 @@
     if (!dialog && document.activeElement === document.body) focusRow()
   }
 
-  function showHelp(kind: 'tutorial' | 'keys') {
+  function showDialog(kind: 'settings' | 'tutorial' | 'keys') {
     // The edit form may hold unsaved changes.
     if (dialog?.kind !== 'edit') dialog = { kind }
   }
@@ -379,6 +380,7 @@
       { label: 'Cari', hint: '/', run: () => search.focus() },
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
+      { label: 'Pengaturan', hint: '⌘,', run: () => showDialog('settings') },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
       ...(native
         ? [
@@ -386,8 +388,8 @@
             { label: 'Kirim task ke Calendar', hint: agenda ? 'aktif' : 'nonaktif', run: toggleCalendar },
           ]
         : []),
-      { label: 'Tutorial', run: () => showHelp('tutorial') },
-      { label: 'Daftar pintasan keyboard', hint: '⌘/', run: () => showHelp('keys') },
+      { label: 'Tutorial', run: () => showDialog('tutorial') },
+      { label: 'Daftar pintasan keyboard', hint: '⌘/', run: () => showDialog('keys') },
       { label: 'Ubah pintasan Quick Add', run: () => (dialog = { kind: 'shortcut' }) },
       ...(side?.projects ?? []).map((p) => ({
         label: p.name,
@@ -524,7 +526,7 @@
     (next) => (agenda = next),
     load,
     undoFocused,
-    showHelp,
+    showDialog,
   )
   load()
   loginItem().then((on) => (atLogin = on))
@@ -727,6 +729,16 @@
     projects={side?.projects ?? []}
     onretry={() => run({ cmd: 'retry' }).then(closeDialog)}
     ondrop={(id) => run({ cmd: 'drop_failed', id }).then(showDetails)}
+    onclose={closeDialog}
+  />
+{:else if dialog?.kind === 'settings'}
+  <Settings
+    {atLogin}
+    {mirror}
+    {agenda}
+    onlogin={toggleLogin}
+    ontodoist={toggleTodoist}
+    oncalendar={toggleCalendar}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'shortcut'}

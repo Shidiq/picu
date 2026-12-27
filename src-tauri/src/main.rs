@@ -111,9 +111,14 @@ fn open_in_notion(url: String) -> Result<(), String> {
 
 /// The standard menu, except that Undo is ours: the built-in item swallows Cmd+Z and only
 /// knows about text. The page decides whether to undo typing or the last task change.
+/// Settings goes where Mac apps have it, in the app menu below About.
 /// Help, which is empty by default, opens the tutorial and the list of keyboard shortcuts.
 fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let menu = Menu::default(app)?;
+    if let Some(MenuItemKind::Submenu(picu)) = menu.items()?.first() {
+        let settings = MenuItem::with_id(app, "settings", "Pengaturan…", true, Some("CmdOrCtrl+,"))?;
+        picu.insert_items(&[&settings, &PredefinedMenuItem::separator(app)?], 2)?;
+    }
     for item in menu.items()? {
         if let MenuItemKind::Submenu(edit) = item
             && edit.text()? == "Edit"
@@ -142,9 +147,9 @@ fn main() {
             "undo" => {
                 let _ = app.emit("undo", ());
             }
-            topic @ ("tutorial" | "keys") => {
+            dialog @ ("settings" | "tutorial" | "keys") => {
                 show(app);
-                let _ = app.emit("help", topic);
+                let _ = app.emit("dialog", dialog);
             }
             "add" => quick::toggle(app),
             "open" => show(app),

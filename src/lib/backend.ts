@@ -176,19 +176,19 @@ export function quick(onshow: (today: string) => void) {
   }
 }
 
-/** Follows the shell: sync status of Notion, Todoist and Calendar, store changes made by sync, and the menu items Undo and Help. */
+/** Follows the shell: sync status of Notion, Todoist and Calendar, store changes made by sync, and the menu items Undo, Settings and Help. */
 export function follow(
   onStatus: (status: Status) => void,
   onTodoist: (status: Status | null) => void,
   onCalendar: (status: Status | null) => void,
   onChange: () => void,
   onUndo: () => void,
-  onHelp: (topic: 'tutorial' | 'keys') => void,
+  onDialog: (kind: 'settings' | 'tutorial' | 'keys') => void,
 ) {
   if (!native) return
   // The Quick Add panel has its own Undo.
   listen('undo', () => document.hasFocus() && onUndo())
-  listen<'tutorial' | 'keys'>('help', (event) => onHelp(event.payload))
+  listen<'settings' | 'tutorial' | 'keys'>('dialog', (event) => onDialog(event.payload))
   listen<Status>('status', (event) => onStatus(event.payload))
   listen<Status | null>('todoist', (event) => onTodoist(event.payload))
   listen<Status | null>('calendar', (event) => onCalendar(event.payload))
