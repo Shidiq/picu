@@ -514,11 +514,12 @@
 
 <svelte:window {onkeydown} onfocus={load} />
 
-{#snippet sync(status: Status, name: string)}
-  <button class={['sync', { failed: status.state === 'failed' }]} onclick={showDetails}>
+{#snippet service(name: string, status: Status)}
+  <span class={['service', { failed: status.state === 'failed' }]}>
     <Icon name={statusIcon(status.state)} />
-    <span class="name">{name}{statusText(status)}</span>
-  </button>
+    <span>{name}</span>
+    <span class="name state" title={statusText(status)}>{statusText(status)}</span>
+  </span>
 {/snippet}
 
 {#snippet group(name: string, area: boolean)}
@@ -573,10 +574,12 @@
       {@render group('Area', true)}
       {@render group('Proyek', false)}
     </nav>
-    {@render sync(status, '')}
-    {#if mirror}
-      {@render sync(mirror, 'Todoist: ')}
-    {/if}
+    <div class="services">
+      <button class="sync" onclick={showDetails}>
+        {@render service('Notion', status)}
+        {#if mirror}{@render service('Todoist', mirror)}{/if}
+      </button>
+    </div>
     <!-- A focusable separator is a widget in ARIA; Svelte only knows the static kind. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
     <div
@@ -724,7 +727,7 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    padding: 0 12px 12px;
+    padding: 0 12px 8px;
     background: var(--side);
     border-right: 1px solid var(--line);
   }
@@ -748,7 +751,7 @@
   nav {
     flex: 1;
     min-height: 0;
-    margin: 12px 0;
+    margin-top: 12px;
     overflow-y: auto;
   }
 
@@ -785,13 +788,17 @@
   }
 
   .nav,
-  .sync {
+  .service {
     display: flex;
     align-items: center;
     gap: 8px;
     width: 100%;
     height: 28px;
     padding: 0 8px;
+  }
+
+  .nav,
+  .sync {
     border-radius: 6px;
   }
 
@@ -842,12 +849,33 @@
     line-height: 16px;
   }
 
+  .services {
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+
   .sync {
-    color: var(--muted);
+    display: block;
+    width: 100%;
     font-size: 12px;
   }
 
-  .sync.failed {
+  .service {
+    height: 24px;
+  }
+
+  .service > :global(svg),
+  .state {
+    color: var(--muted);
+  }
+
+  .state {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .failed > :global(svg),
+  .failed .state {
     color: var(--high);
   }
 

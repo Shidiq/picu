@@ -1,7 +1,6 @@
 <script module lang="ts">
   // Drawn for Picu on a 16 px grid: 1.4 px lines with round ends, like the task checkbox.
   const CALENDAR = 'M4.5 3.2h7a2 2 0 0 1 2 2v6.3a2 2 0 0 1-2 2h-7a2 2 0 0 1-2-2V5.2a2 2 0 0 1 2-2zM2.5 6.7h11M5.4 1.9v2.3M10.6 1.9v2.3'
-  const CLOUD = 'M4.9 12.6a2.9 2.9 0 0 1-.4-5.8 3.8 3.8 0 0 1 7.3.7 2.6 2.6 0 0 1-.3 5.1z'
   const PATHS = {
     inbox: 'M2.5 9.3l1.7-5a1.6 1.6 0 0 1 1.5-1.1h4.6a1.6 1.6 0 0 1 1.5 1.1l1.7 5v2.4a1.7 1.7 0 0 1-1.7 1.7H4.2a1.7 1.7 0 0 1-1.7-1.7zM2.5 9.3h3l1 1.7h3l1-1.7h3',
     // A sun: the day at hand.
@@ -16,8 +15,8 @@
     search: 'M11.3 7a4.3 4.3 0 1 1-8.6 0 4.3 4.3 0 0 1 8.6 0zM10.2 10.2l3.2 3.2',
     add: 'M8 3.4v9.2M3.4 8h9.2',
     repeat: 'M3 7.3a5 5 0 0 1 8.7-2.7L13 6M13 3.1V6h-2.9M13 8.7a5 5 0 0 1-8.7 2.7L3 10M3 12.9V10h2.9',
-    synced: CLOUD,
-    offline: `${CLOUD}M2.6 2.6l10.8 10.8`,
+    synced: 'M3.6 8.6l2.9 2.9 5.9-7',
+    offline: 'M4.9 12.6a2.9 2.9 0 0 1-.4-5.8 3.8 3.8 0 0 1 7.3.7 2.6 2.6 0 0 1-.3 5.1zM2.6 2.6l10.8 10.8',
     failed: 'M8 2.7l5.7 10.2H2.3zM8 6.6v2.8M8 11.1h.01',
   }
   /** The six lists have a color and a solid part. Everything else is a line in the color of its text. */
