@@ -6,7 +6,8 @@ cd "$(dirname "$0")/.."
 APP=/Applications/Picu.app
 NEW=target/release/bundle/macos/Picu.app
 corepack pnpm install --frozen-lockfile --silent
-corepack pnpm tauri build
+# The build number of the About panel: it grows with every commit.
+corepack pnpm tauri build --config "{\"bundle\":{\"macOS\":{\"bundleVersion\":\"$(git rev-list --count HEAD)\"}}}"
 codesign --verify --strict "$NEW"
 if pkill -f "Picu.app/Contents/MacOS/picu"; then
   while pgrep -f "Picu.app/Contents/MacOS/picu" >/dev/null; do sleep 0.1; done

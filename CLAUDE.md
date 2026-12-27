@@ -156,6 +156,13 @@ Quick Add 32 to 50 ms from shortcut to painted (measured with 16 tasks), Enter t
 view switch median 11 ms, max 27 ms, search median 12 ms, max 17 ms, start to list 354 to 400 ms, first start after a build 869 ms,
 155 MB with all WebKit processes, no CPU time used in 15 s idle.
 
+## Versions
+
+Semantic versioning, written once: `version` in the root `Cargo.toml`. Raise it in the commit that ships the change: patch for a
+fix, minor for a feature, major when data or settings of the previous version no longer work. The build number is the number
+of commits, set by `dev/install.sh`. About ("Tentang Picu") is the standard panel of macOS: it reads both from the bundle, and
+its text is `src-tauri/Credits.rtf`.
+
 ## Commands
 
 - Tests and lint: `cargo test`, `cargo clippy --all-targets`, `cargo fmt`
