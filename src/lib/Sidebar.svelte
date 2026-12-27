@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Project, Sidebar, Status, View } from './backend.ts'
+  import type { Page, Project, Sidebar, Status } from './backend.ts'
   import Icon, { type IconName } from './Icon.svelte'
+  import { listed } from './list.ts'
 
   let {
     side,
@@ -17,7 +18,7 @@
     ondialog,
   }: {
     side: Sidebar | null
-    view: View
+    view: Page
     lists: readonly { kind: 'inbox' | 'today' | 'upcoming' | 'waiting' | 'all' | 'completed'; name: string }[]
     query: string
     status: Status
@@ -25,7 +26,7 @@
     mirror: Status | null
     /** Null while tasks are not sent to Calendar. */
     agenda: Status | null
-    onshow: (view: View) => void
+    onshow: (view: Page) => void
     onsearch: () => void
     onsearchkey: (event: KeyboardEvent) => void
     onstatus: () => void
@@ -68,8 +69,6 @@
     localStorage.setItem('folded', folded.join())
   }
 
-  const listed = (area: boolean) =>
-    side?.projects.filter((p) => p.area === area && (!p.complete || p.count)) ?? []
   const isOpen = (project: Project) => view.kind === 'project' && view.arg === project.id
 
   /** The state in a word or two; the reason is in the tooltip and in the details. */
@@ -89,26 +88,34 @@
   }
 </script>
 
-{#snippet item(icon: IconName, name: string, count: number, open: boolean, to: View)}
+{#snippet item(icon: IconName, name: string, count: number, open: boolean, to: Page, hue?: number)}
   <button class="nav" aria-current={open ? 'page' : undefined} onclick={() => onshow(to)}>
-    <Icon name={icon} />
+    <span class={['icon', hue === undefined || `tile hue${hue}`]}><Icon name={icon} size={hue === undefined ? 16 : 13} /></span>
     <span class="name">{name}</span>
     {#if count}<span class="count">{count}</span>{/if}
   </button>
 {/snippet}
 
-{#snippet group(name: string, area: boolean)}
-  {#if listed(area).length}
-    <h2>
-      <button class={{ closed: folded.includes(name) }} aria-expanded={!folded.includes(name)} onclick={() => fold(name)}>
-        {name}<Icon name="down" size={14} />
-      </button>
-    </h2>
-    <!-- A closed group still shows where you are. -->
-    {#each listed(area).filter((p) => !folded.includes(name) || isOpen(p)) as project (project.id)}
-      {@render item(area ? 'area' : 'project', project.name, project.count, isOpen(project), { kind: 'project', arg: project.id })}
-    {/each}
-  {/if}
+{#snippet heading(name: string, page: 'areas' | 'projects')}
+  <h2 class={{ closed: folded.includes(name) }}>
+    <button class="page" aria-current={view.kind === page ? 'page' : undefined} onclick={() => onshow({ kind: page })}>{name}</button>
+    <button
+      class="icon-button"
+      aria-label="{folded.includes(name) ? 'Buka' : 'Tutup'} daftar {name}"
+      aria-expanded={!folded.includes(name)}
+      onclick={() => fold(name)}
+    >
+      <Icon name="down" size={14} />
+    </button>
+  </h2>
+{/snippet}
+
+<!-- A closed group still shows where you are. -->
+{#snippet group(name: string, area: boolean, page: 'areas' | 'projects')}
+  {@render heading(name, page)}
+  {#each listed(side?.projects ?? [], area).filter((p) => !folded.includes(name) || isOpen(p)) as project (project.id)}
+    {@render item(area ? 'area' : 'project', project.name, project.count, isOpen(project), { kind: 'project', arg: project.id }, project.hue)}
+  {/each}
 {/snippet}
 
 {#snippet service(name: string, status: Status | null)}
@@ -144,8 +151,8 @@
     {#each lists as { kind, name } (kind)}
       {@render item(kind, name, kind === 'completed' ? 0 : (side?.counts[kind] ?? 0), view.kind === kind, { kind })}
     {/each}
-    {@render group('Area', true)}
-    {@render group('Proyek', false)}
+    {@render group('Area', true, 'areas')}
+    {@render group('Proyek', false, 'projects')}
   </nav>
   <section aria-label="Aplikasi terhubung">
     {@render service('Notion', status)}
@@ -190,8 +197,6 @@
     display: flex;
     flex-direction: column;
     min-height: 0;
-    background: var(--side);
-    border-right: 1px solid var(--line);
   }
 
   .drag {
@@ -204,7 +209,7 @@
     position: absolute;
     z-index: 2;
     top: 0;
-    right: -4px;
+    right: -6px;
     bottom: 0;
     width: 8px;
     cursor: col-resize;
@@ -264,12 +269,20 @@
     gap: 10px;
     width: 100%;
     padding: 5px 8px;
-    border-radius: 7px;
+    color: light-dark(#3d3d3a, #d3d0c8);
+    border-radius: 8px;
   }
 
-  .nav > :global(svg) {
-    margin-top: 2px;
-    color: var(--muted);
+  .icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+  }
+
+  .icon.tile {
+    border-radius: 6px;
   }
 
   .nav:hover,
@@ -278,12 +291,8 @@
   }
 
   .nav[aria-current] {
-    background: var(--open);
-    font-weight: 500;
-  }
-
-  .nav[aria-current] > :global(svg) {
-    color: var(--accent);
+    color: var(--text);
+    background: var(--press);
   }
 
   /* A long project name takes a second line rather than losing its end. */
@@ -306,24 +315,35 @@
   }
 
   h2 {
-    margin: 18px 0 2px;
+    display: flex;
+    align-items: center;
+    margin: 16px 0 2px;
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 16px;
   }
 
-  h2 button {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    padding: 4px 8px;
+  .page {
+    flex: 1;
+    padding: 5px 10px;
     color: var(--muted);
     border-radius: 7px;
   }
 
-  h2 button:hover {
+  .page:hover {
     color: var(--text);
+    background: var(--press);
+  }
+
+  .page[aria-current] {
+    color: var(--text);
+    background: var(--press);
+  }
+
+  h2 .icon-button {
+    width: 24px;
+    height: 24px;
+    margin: 0 2px;
   }
 
   h2 :global(svg) {
@@ -389,7 +409,7 @@
   }
 
   .pending {
-    color: var(--accent);
+    color: var(--low);
   }
 
   .failed,

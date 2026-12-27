@@ -71,8 +71,9 @@
 
   .set,
   .set:hover {
-    color: var(--accent);
-    background: var(--select);
+    color: var(--text);
+    background: var(--press);
+    font-weight: 500;
   }
 
   .menu:has(:focus-visible) {

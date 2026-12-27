@@ -1,5 +1,5 @@
 // What the open list shows of its rows: filters and order. The core decides which tasks belong to a list.
-import type { Task } from './backend.ts'
+import type { Project, Task } from './backend.ts'
 import { daysBetween } from './dates.ts'
 
 export type Due = '' | 'overdue' | 'today' | 'week' | 'later' | 'none'
@@ -50,4 +50,28 @@ export function arrange(rows: Task[], filter: Filter, sort: Sort, priorities: st
   if (sort === 'priority') families.sort(([a], [b]) => rank(a!) - rank(b!))
   if (sort === 'title') families.sort(([a], [b]) => a!.title.localeCompare(b!.title, 'id', { numeric: true }))
   return families.flat()
+}
+
+/** Projects worth listing: open ones, and closed ones that still have active tasks. */
+export const listed = (projects: Project[], area: boolean) =>
+  projects.filter((p) => p.area === area && (!p.complete || p.count))
+
+/** `20 RESEARCH` as "Research". The number only sorts. */
+export function categoryName(category: string): string {
+  const name = category.replace(/^\d+\s+/, '')
+  return name.charAt(0).toUpperCase() + name.slice(1).toLowerCase()
+}
+
+const HUES = 8
+
+/** A color for every ID. The ones chosen before stay, new ones take the color used least. */
+export function hues(ids: string[], saved: Record<string, number>): Record<string, number> {
+  const chosen = { ...saved }
+  const uses = Array.from({ length: HUES }, (_, hue) => Object.values(saved).filter((h) => h === hue).length)
+  for (const id of ids) {
+    if (chosen[id] !== undefined) continue
+    chosen[id] = uses.indexOf(Math.min(...uses))
+    uses[chosen[id]]!++
+  }
+  return chosen
 }

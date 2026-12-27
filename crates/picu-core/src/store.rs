@@ -128,6 +128,8 @@ pub struct Counts {
     pub waiting: u32,
     pub all: u32,
     pub projects: BTreeMap<String, u32>,
+    /// Completed tasks per project, however long ago.
+    pub done: BTreeMap<String, u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -360,14 +362,15 @@ impl Store {
 
     pub fn counts(&self, today: NaiveDate) -> Result<Counts> {
         let mut counts = Counts::default();
-        for task in self.active()? {
+        for task in self.visible(&self.schema()?)? {
             counts.inbox += u32::from(shows(&View::Inbox, &task, today));
             counts.today += u32::from(shows(&View::Today, &task, today));
             counts.upcoming += u32::from(shows(&View::Upcoming, &task, today));
             counts.waiting += u32::from(shows(&View::Waiting, &task, today));
             counts.all += u32::from(shows(&View::All, &task, today));
+            let per_project = if task.complete { &mut counts.done } else { &mut counts.projects };
             for project in &task.fields.projects {
-                *counts.projects.entry(project.clone()).or_default() += 1;
+                *per_project.entry(project.clone()).or_default() += 1;
             }
         }
         Ok(counts)

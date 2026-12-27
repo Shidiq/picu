@@ -193,7 +193,11 @@ impl App {
                     .projects()?
                     .into_iter()
                     .map(|p| {
+                        // The deadline of a period is its end.
+                        let due = p.due.as_ref().map(|d| Due::new(d.end.as_ref().unwrap_or(&d.start), None));
                         json!({
+                            "category": p.category, "due": due.and_then(|d| d.local()).map(|(date, _)| date),
+                            "done": counts.done.get(&p.id).unwrap_or(&0),
                             "id": p.id, "name": p.name, "area": p.is_area(),
                             "complete": p.status.is_some_and(|s| schema.complete_projects.contains(&s)),
                             "count": counts.projects.get(&p.id).unwrap_or(&0),
@@ -596,6 +600,30 @@ mod tests {
         call(&mut app, json!({ "cmd": "undo" }));
         assert_eq!(view(&mut app, "inbox"), Vec::<Value>::new());
         assert_eq!(call(&mut app, json!({ "cmd": "undo" })), Value::Null);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn projects_carry_their_progress_and_deadline() {
+        let (mut app, path) = app();
+        let project = crate::model::Project {
+            id: "p1".into(),
+            name: "Hibah".into(),
+            category: Some("20 RESEARCH".into()),
+            status: None,
+            due: Some(Due::new("2030-01-01", Some("2030-06-30"))),
+        };
+        app.store.replace_projects(&[project]).unwrap();
+        for text in ["a", "b", "c"] {
+            let view = json!({ "kind": "project", "arg": "p1" });
+            let id = call(&mut app, json!({ "cmd": "add", "text": text, "view": view }))["id"].clone();
+            if text == "a" {
+                call(&mut app, json!({ "cmd": "complete", "id": id }));
+            }
+        }
+        let project = call(&mut app, json!({ "cmd": "sidebar" }))["projects"][0].clone();
+        assert_eq!((&project["count"], &project["done"]), (&json!(2), &json!(1)));
+        assert_eq!((&project["category"], &project["due"]), (&json!("20 RESEARCH"), &json!("2030-06-30")));
         std::fs::remove_file(path).unwrap();
     }
 

@@ -150,7 +150,7 @@
   }
 
   .outside {
-    background: light-dark(#fafbfc, #222327);
+    background: var(--side);
   }
 
   .outside .day {
@@ -227,7 +227,7 @@
 
   .current:focus {
     background: var(--select);
-    border-color: var(--accent);
+    border-color: var(--select-line);
     outline: none;
   }
 
@@ -241,7 +241,7 @@
   }
 
   .flag {
-    color: var(--priority);
+    color: var(--high);
   }
 
   .flag :global(svg) {

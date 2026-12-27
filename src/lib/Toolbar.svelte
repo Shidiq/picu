@@ -162,7 +162,7 @@
 
   .layout button[aria-pressed='true'] {
     color: var(--text);
-    background: light-dark(#ffffff, #4a4d55);
+    background: light-dark(#ffffff, #48443e);
     box-shadow: 0 0 0 0.5px rgb(0 0 0 / 0.08), 0 1px 2px rgb(0 0 0 / 0.12);
   }
 </style>

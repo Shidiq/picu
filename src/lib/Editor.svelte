@@ -1,6 +1,7 @@
 <script lang="ts">
   import { call, type Choice, type Command, type Parsed, type Project, type Task } from './backend.ts'
   import Finder from './Finder.svelte'
+  import Icon, { type IconName } from './Icon.svelte'
   import Subtasks from './Subtasks.svelte'
   import TagInput from './TagInput.svelte'
 
@@ -124,12 +125,17 @@
   }
 </script>
 
+{#snippet name(icon: IconName, text: string)}
+  <span class="name"><Icon name={icon} />{text}</span>
+{/snippet}
+
 <dialog bind:this={dialog} tabindex="-1" {onclose} {onkeydown} aria-label="Edit tugas">
   <form bind:this={form} onsubmit={save}>
     <input class="title" type="text" aria-label="Judul" placeholder="Judul" bind:value={title} required autocomplete="off" />
     <textarea class="note" rows="2" aria-label="Catatan" placeholder="Catatan" bind:value={note}></textarea>
     <Finder
       label="Proyek atau area"
+      icon="project"
       placeholder="Inbox"
       bind:value={project}
       find={(query) => call<Choice[]>({ cmd: 'find_project', query })}
@@ -138,6 +144,7 @@
     {#if subtasks && !count}
       <Finder
         label="Tugas induk"
+        icon="steps"
         placeholder="Cari tugas"
         bind:value={parent}
         find={(query) => call<Choice[]>({ cmd: 'find_parent', id: original.id, query })}
@@ -148,20 +155,20 @@
       <Subtasks bind:this={steps} bind:count parent={original.id} {onchange} />
     {/if}
     <label class="row">
-      Status
+      {@render name('status', 'Status')}
       <select bind:value={status}>
         {#each withCurrent(statuses, [original.status ?? '']) as option (option)}<option>{option}</option>{/each}
       </select>
     </label>
     <label class="row">
-      Prioritas
+      {@render name('flag', 'Prioritas')}
       <select bind:value={priority}>
         <option value="">Tanpa prioritas</option>
         {#each withCurrent(priorities, [original.priority ?? '']) as option (option)}<option>{option}</option>{/each}
       </select>
     </label>
     <div class="row" role="group" aria-labelledby="due-label">
-      <span id="due-label">Deadline</span>
+      <div id="due-label">{@render name('calendar', 'Deadline')}</div>
       <div class="due">
         <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
         <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
@@ -169,14 +176,14 @@
       </div>
     </div>
     <label class="row">
-      Berulang
-      <input type="text" bind:value={repeat} placeholder="tiap senin, setiap 2 minggu, tiap tanggal 5" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
+      {@render name('repeat', 'Berulang')}
+      <input type="text" bind:value={repeat} placeholder="Contoh: tiap senin, setiap 2 minggu" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
       {#if !repeatOk}
         <span id="repeat-error" class="error">Tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5.</span>
       {/if}
     </label>
     <div class="row top" role="group" aria-labelledby="tags-label">
-      <span id="tags-label">Tags</span>
+      <div id="tags-label">{@render name('tag', 'Tags')}</div>
       <div><TagInput options={withCurrent(tags, original.tags)} bind:chosen /></div>
     </div>
     <footer>
@@ -194,10 +201,28 @@
   }
 
   form {
-    --label: 120px;
+    --label: 150px;
     display: grid;
-    gap: 8px;
-    padding: 16px;
+    gap: 4px;
+    padding: 18px 20px 16px;
+  }
+
+  /* Values read as text until they are pointed at or edited. */
+  form :global(:is(input:not([type='checkbox']), select)) {
+    background: none;
+  }
+
+  .row :global(:is(input:not([type='checkbox']), select):is(:hover, :focus)),
+  form :global(input[role='combobox']:is(:hover, :focus)) {
+    background: var(--fill);
+  }
+
+  .name {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted-tint);
+    line-height: 32px;
   }
 
   /* Written on the card itself, like on paper. The caret shows the focus. */
@@ -216,27 +241,21 @@
     line-height: 24px;
   }
 
-  .note {
-    margin-bottom: 4px;
+  .note,
+  .note:focus {
+    margin-bottom: 8px;
+    background: none;
+    border-bottom: 1px solid var(--line);
   }
 
   .row {
     display: grid;
     grid-template-columns: var(--label) minmax(0, 1fr);
     align-items: center;
-    color: var(--muted);
-  }
-
-  .row > :global(:not(span)) {
-    color: var(--text);
   }
 
   .top {
     align-items: start;
-  }
-
-  .top > span {
-    line-height: 32px;
   }
 
   .due {
@@ -264,8 +283,8 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-    margin: 0 -16px -16px;
-    padding: 12px 16px 16px;
+    margin: 4px -20px -16px;
+    padding: 12px 20px 16px;
     background: var(--sheet);
   }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { call, type Command, type Task } from './backend.ts'
+  import Icon from './Icon.svelte'
 
   let {
     parent,
@@ -57,7 +58,7 @@
 </script>
 
 <div class="row" role="group" aria-labelledby="steps-label">
-  <span id="steps-label">Subtugas</span>
+  <span id="steps-label"><Icon name="steps" />Subtugas</span>
   <div>
     {#if steps.length}
       <ul>
@@ -97,7 +98,11 @@
   }
 
   #steps-label {
-    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 32px;
+    color: var(--muted-tint);
     line-height: 32px;
   }
 

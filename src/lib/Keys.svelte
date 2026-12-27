@@ -29,6 +29,7 @@
         ['Tambah tugas', 'A', '⌘N'],
         ['Cari', '/', '⌘F'],
         ['Buka Inbox sampai Selesai', '⌘1 – ⌘6'],
+        ['Semua area, semua proyek', '⌘7', '⌘8'],
         ['Ganti antara daftar dan kalender', 'C'],
         ['Selesaikan, atau buka lagi', 'X'],
         ['Edit', 'E', 'Enter'],

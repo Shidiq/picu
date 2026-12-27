@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import Areas from './lib/Areas.svelte'
   import Composer from './lib/Composer.svelte'
   import Details from './lib/Details.svelte'
   import Editor from './lib/Editor.svelte'
@@ -7,6 +8,7 @@
   import Keys from './lib/Keys.svelte'
   import Month from './lib/Month.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
+  import Projects from './lib/Projects.svelte'
   import Row from './lib/Row.svelte'
   import Settings from './lib/Settings.svelte'
   import Shortcut from './lib/Shortcut.svelte'
@@ -26,14 +28,16 @@
     type Command,
     type Completed,
     type Details as SyncDetails,
+    type Page,
     type Parsed,
+    type Project,
     type Sidebar,
     type Status,
     type Task,
     type View,
   } from './lib/backend.ts'
   import { addDays, daysBetween, label, longLabel, nextMonday } from './lib/dates.ts'
-  import { arrange, NO_FILTER, type Filter, type Sort } from './lib/list.ts'
+  import { arrange, hues, listed, NO_FILTER, type Filter, type Sort } from './lib/list.ts'
 
   type Dialog =
     | { kind: 'palette' }
@@ -45,6 +49,7 @@
     | { kind: 'settings' | 'tutorial' | 'keys' }
 
   type Layout = 'list' | 'calendar'
+  const isTasks = (page: Page): page is View => page.kind !== 'areas' && page.kind !== 'projects'
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -67,7 +72,7 @@
   }
   const BATCH = 100
 
-  let view = $state.raw<View>({ kind: 'today' })
+  let view = $state.raw<Page>({ kind: 'today' })
   let layout = $state<Layout>('list')
   /** What the core answered for this view. */
   let all = $state.raw<Task[]>([])
@@ -97,7 +102,7 @@
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
   let panel: SidebarPanel
-  let beforeSearch: View = { kind: 'today' }
+  let beforeSearch: Page = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
 
   const today = $derived(side?.today ?? '')
@@ -105,11 +110,20 @@
   /** From these two, the calendar shows every task with a date: a month of only today would be empty. */
   const wide = $derived(layout === 'calendar' && (view.kind === 'today' || view.kind === 'upcoming'))
   const isArea = $derived(view.kind === 'project' && !!projects.get(view.arg)?.area)
-  const headingIcon = $derived<IconName>(wide ? 'calendar' : isArea ? 'area' : view.kind)
+  const headingIcon = $derived.by((): IconName => {
+    if (wide) return 'calendar'
+    if (view.kind === 'areas') return 'area'
+    if (view.kind === 'projects') return 'project'
+    return isArea ? 'area' : view.kind
+  })
+  /** The projects or areas of an overview, null in a task list. */
+  const overview = $derived(isTasks(view) ? null : listed(side?.projects ?? [], view.kind === 'areas'))
   const heading = $derived.by(() => {
     if (wide) return 'Kalender'
     if (view.kind === 'project') return projects.get(view.arg)?.name ?? 'Proyek'
     if (view.kind === 'search') return 'Pencarian'
+    if (view.kind === 'areas') return 'Area'
+    if (view.kind === 'projects') return 'Proyek'
     return VIEWS.find((v) => v.kind === view.kind)?.name
   })
 
@@ -148,6 +162,7 @@
   const current = $derived(rows[index])
 
   const summary = $derived.by(() => {
+    if (overview) return `${overview.length} ${view.kind === 'areas' ? 'area' : 'proyek'} aktif`
     const count = arranged.length
     if (count !== all.length) return `${count} dari ${all.length} tugas`
     if (layout === 'calendar') return `${rows.length} tugas bertanggal`
@@ -173,7 +188,7 @@
 
   let latest = 0
   /** What is being opened. `view` and `layout` follow together with their rows, never before them. */
-  let target: { view: View; layout: Layout } = { view: { kind: 'today' }, layout: 'list' }
+  let target: { view: Page; layout: Layout } = { view: { kind: 'today' }, layout: 'list' }
 
   /** Reloads the list and sidebar. A slower, older answer never replaces a newer one. */
   async function load() {
@@ -182,7 +197,7 @@
     const dated = next.layout === 'calendar' && (next.view.kind === 'today' || next.view.kind === 'upcoming')
     try {
       const [newRows, newSide] = await Promise.all([
-        call<Task[]>({ cmd: 'view', view: dated ? { kind: 'all' } : next.view }),
+        isTasks(next.view) ? call<Task[]>({ cmd: 'view', view: dated ? { kind: 'all' } : next.view }) : [],
         call<Sidebar>({ cmd: 'sidebar' }),
       ])
       if (request !== latest) return
@@ -197,7 +212,7 @@
       view = next.view
       layout = next.layout
       all = newRows
-      side = newSide
+      side = { ...newSide, projects: colored(newSide.projects) }
       broken = ''
       if (moved && layout === 'calendar') turn(newSide.today.slice(0, 7))
       keepCurrent(position)
@@ -209,6 +224,14 @@
       if (side) say(String(error), { error: true })
       else broken = String(error)
     }
+  }
+
+  /** Areas keep their color between starts. */
+  function colored(projects: Project[]): Project[] {
+    const areas = projects.filter((p) => p.area).map((p) => p.id)
+    const chosen = hues(areas, JSON.parse(localStorage.getItem('hues') ?? '{}'))
+    localStorage.setItem('hues', JSON.stringify(chosen))
+    return projects.map((p) => (p.area ? { ...p, hue: chosen[p.id] } : p))
   }
 
   /** When the current task leaves the list, the one that takes its place becomes current. */
@@ -251,7 +274,7 @@
     focusRow()
   }
 
-  async function show(next: View) {
+  async function show(next: Page) {
     target = { ...target, view: next }
     adding = false
     if (next.kind !== 'search') {
@@ -474,6 +497,8 @@
     return [
       { label: 'Tambah tugas', hint: 'A', run: startAdding },
       ...VIEWS.map((v) => ({ label: `Buka ${v.name}`, run: () => void show({ kind: v.kind }) })),
+      { label: 'Buka semua area', hint: '⌘7', run: () => void show({ kind: 'areas' }) },
+      { label: 'Buka semua proyek', hint: '⌘8', run: () => void show({ kind: 'projects' }) },
       ...onTask,
       ...(overdue.length
         ? [{ label: 'Jadwalkan ulang semua yang terlambat', hint: '⇧T', run: () => (dialog = { kind: 'date', tasks: overdue }) }]
@@ -515,6 +540,8 @@
       else if (event.key === 'n') startAdding()
       else if (event.key === 'f') panel.focusSearch(true)
       else if (VIEWS[Number(event.key) - 1]) show({ kind: VIEWS[Number(event.key) - 1]!.kind })
+      else if (event.key === '7') show({ kind: 'areas' })
+      else if (event.key === '8') show({ kind: 'projects' })
       else if (event.key === 'z' && !native) undoFocused() // the app menu handles it natively
       else if (event.key === 'o' && current) open(current)
       else return
@@ -541,7 +568,7 @@
         startAdding()
         break
       case 'c':
-        arrangeAs(layout === 'list' ? 'calendar' : 'list')
+        if (!overview) arrangeAs(layout === 'list' ? 'calendar' : 'list')
         break
       case 'T':
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
@@ -634,17 +661,15 @@
   <main>
     <div class="top" bind:offsetHeight={top}>
       <header data-tauri-drag-region>
-        <span class="icon"><Icon name={headingIcon} size={24} /></span>
-        <div class="heading">
-          <h1 title={heading}>{heading}</h1>
-          {#if side}<p>{summary}</p>{/if}
-        </div>
-        <button class="button primary" aria-label="Tambah tugas" onclick={startAdding}>
+        <span class="icon"><Icon name={headingIcon} size={18} /></span>
+        <h1 title={heading}>{heading}</h1>
+        {#if side}<p>{summary}</p>{/if}
+        <button class="button" aria-label="Tambah tugas" onclick={startAdding}>
           <Icon name="add" /><span>Tambah tugas</span><kbd>A</kbd>
         </button>
       </header>
-      <div class="tools">
-        <Toolbar
+      <div class={['tools', { overview }]}>
+        {#if !overview}<Toolbar
           tasks={all}
           {filter}
           {sort}
@@ -655,13 +680,13 @@
           onfilter={setFilter}
           onsort={setSort}
           onlayout={arrangeAs}
-        />
+        />{/if}
       </div>
       {#if adding}
         <div class="add">
           <Composer
             bind:this={composer}
-            {view}
+            view={isTasks(view) ? view : { kind: 'inbox' }}
             {today}
             onadded={added}
             onclose={stopAdding}
@@ -679,6 +704,10 @@
         </div>
       {:else if !side}
         <div class="empty"><p>Memuat tugas…</p></div>
+      {:else if view.kind === 'areas'}
+        <Areas areas={overview ?? []} onopen={(id) => show({ kind: 'project', arg: id })} />
+      {:else if view.kind === 'projects'}
+        <Projects projects={overview ?? []} {today} onopen={(id) => show({ kind: 'project', arg: id })} />
       {:else if layout === 'calendar'}
         <Month
           tasks={rows}
@@ -695,10 +724,10 @@
       {:else}
         {#each shown as section (section.name)}
           {#if section.name}
-            <div class={['section', { late: section.name === 'Terlambat' }]}>
+            <div class="section">
               <h2>
                 <button class={{ closed: section.closed }} aria-expanded={!section.closed} onclick={() => fold(section.name)}>
-                  <Icon name="down" />{section.name}<span class="count">{section.count}</span>
+                  {section.name}<span class="count">{section.count}</span><Icon name="down" size={14} />
                 </button>
               </h2>
               {#if section.name === 'Terlambat'}
@@ -815,6 +844,7 @@
 
 <style>
   .app {
+    background: var(--side);
     display: grid;
     grid-template-columns: var(--sidebar) 1fr;
     height: 100%;
@@ -849,43 +879,46 @@
     pointer-events: none;
   }
 
-  /* Wide windows get wider margins, not longer lines. */
+  /* The list is a sheet of paper on the desk that the sidebar is part of. */
   main {
-    --edge: max(32px, (100cqw - 1080px) / 2);
+    /* Wide windows get wider margins, not longer lines. */
+    --edge: max(26px, (100cqw - 1080px) / 2);
+    margin: 8px 8px 8px 0;
+    overflow: hidden;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 14px;
   }
 
   header {
     display: flex;
-    align-items: start;
-    gap: 12px;
-    padding: 28px var(--edge) 12px;
+    align-items: center;
+    gap: 10px;
+    height: 52px;
+    padding: 0 var(--edge);
+    border-bottom: 1px solid var(--line);
   }
 
-  /* The title, the section names and the task titles share one left edge, 30px in. */
   .icon {
-    margin: 5px -6px 0 0;
-    color: var(--accent);
-    pointer-events: none;
-  }
-
-  .heading {
-    flex: 1;
-    min-width: 0;
+    color: var(--muted-tint);
     pointer-events: none;
   }
 
   h1 {
+    min-width: 0;
     margin: 0;
     overflow: hidden;
-    font-size: 28px;
-    font-weight: 650;
-    letter-spacing: -0.015em;
-    line-height: 34px;
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
     text-overflow: ellipsis;
     white-space: nowrap;
+    pointer-events: none;
   }
 
-  .heading p {
+  header p {
+    flex: 1 1000 0;
+    min-width: 0;
     margin: 2px 0 0;
     overflow: hidden;
     color: var(--muted);
@@ -893,6 +926,7 @@
     line-height: 18px;
     text-overflow: ellipsis;
     white-space: nowrap;
+    pointer-events: none;
   }
 
   header .button {
@@ -901,19 +935,21 @@
     align-items: center;
     gap: 6px;
     height: 32px;
-    margin-top: 2px;
+    margin-left: auto;
     padding: 0 10px 0 8px;
   }
 
   header kbd {
     margin-left: 4px;
-    color: inherit;
     font-size: 12px;
-    opacity: 0.8;
   }
 
   .tools {
-    padding: 0 var(--edge) 10px;
+    padding: 10px var(--edge) 8px;
+  }
+
+  .overview {
+    padding: 4px;
   }
 
   /* The new task lies on the list like a card. */
@@ -935,13 +971,14 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 0 10px 4px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid var(--line);
+    margin-bottom: 2px;
+    padding: 4px 10px;
+    background: var(--side);
+    border-radius: 8px;
   }
 
   ul + .section {
-    margin-top: 24px;
+    margin-top: 18px;
   }
 
   ul {
@@ -952,7 +989,7 @@
 
   h2 {
     margin: 0;
-    font-size: 16px;
+    font-size: 14px;
     font-weight: 600;
     line-height: 24px;
   }
@@ -960,15 +997,15 @@
   h2 button {
     display: flex;
     align-items: center;
-    gap: 13px;
-    margin-left: -1px;
-    padding: 2px 6px 2px 0;
+    gap: 8px;
+    margin-left: -6px;
+    padding: 0 6px;
     border-radius: 7px;
   }
 
   h2 button:hover,
   .quiet:hover {
-    background: var(--hover);
+    background: var(--press);
   }
 
   h2 :global(svg) {
@@ -981,27 +1018,14 @@
   }
 
   .count {
-    min-width: 20px;
-    margin-left: -5px;
-    padding: 0 6px;
-    color: var(--muted-tint);
-    background: var(--fill);
-    border-radius: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    line-height: 18px;
-    text-align: center;
+    color: var(--muted);
+    font-weight: 400;
     font-variant-numeric: tabular-nums;
   }
 
-  .late .count {
-    color: var(--danger);
-    background: var(--danger-soft);
-  }
-
   .quiet {
-    margin-right: -8px;
-    padding: 4px 8px;
+    margin-right: -4px;
+    padding: 2px 8px;
     color: var(--muted-tint);
     font-size: 13px;
     border-radius: 7px;
@@ -1089,6 +1113,7 @@
       padding-inline: 6px;
     }
 
+    header p,
     header kbd,
     header .button span,
     .quiet kbd {

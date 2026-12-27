@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Task } from './backend.ts'
-import { arrange, dueKind, NO_FILTER, type Filter, type Sort } from './list.ts'
+import { arrange, categoryName, dueKind, hues, NO_FILTER, type Filter, type Sort } from './list.ts'
 
 const today = '2026-12-22'
 const task = (id: string, more: Partial<Task> = {}) =>
@@ -41,4 +41,17 @@ test('a subtask without its parent is no longer indented', () => {
   const [alone] = arrange(rows, { ...NO_FILTER, place: '@meeting' }, 'default', [], today)
   assert.equal(alone!.nested, false)
   assert.equal(rows[1]!.nested, true)
+})
+
+test('areas keep their color when others come and go', () => {
+  const first = hues(['a', 'b', 'c'], {})
+  assert.deepEqual(first, { a: 0, b: 1, c: 2 })
+  assert.deepEqual(hues(['new', 'a', 'c'], first), { ...first, new: 3 })
+  // The ninth has to share.
+  assert.equal(hues([...'abcdefghi'], {}).i, 0)
+})
+
+test('category names', () => {
+  assert.equal(categoryName('20 RESEARCH'), 'Research')
+  assert.equal(categoryName('SPACE'), 'Space')
 })

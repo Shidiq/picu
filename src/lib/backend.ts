@@ -5,6 +5,9 @@ export type View =
   | { kind: 'inbox' | 'today' | 'upcoming' | 'waiting' | 'all' | 'completed' }
   | { kind: 'project' | 'search'; arg: string }
 
+/** Everything the main window can show. The two overviews need no tasks. */
+export type Page = View | { kind: 'areas' | 'projects' }
+
 export interface Task {
   id: string
   url: string | null
@@ -35,7 +38,14 @@ export interface Project {
   name: string
   area: boolean
   complete: boolean
+  /** Active and completed tasks. */
   count: number
+  done: number
+  /** For example `20 RESEARCH`. */
+  category: string | null
+  due: string | null
+  /** The color of an area. Chosen by the UI, see `hues` in list.ts. */
+  hue?: number
 }
 
 export interface Sidebar {

@@ -35,9 +35,9 @@
   const rank = $derived(task.priority ? priorities.indexOf(task.priority) : -1)
   const places = $derived(task.projects.filter((id) => id !== within).map((id) => projects.get(id)))
   const parent = $derived(task.nested ? null : task.parent_title)
+  const when = $derived(task.complete || !task.date ? '' : task.date < today ? 'late' : task.date === today ? 'now' : '')
   const due = $derived(task.date && [label(task.date, today), task.time].filter(Boolean).join(' '))
-  const overdue = $derived(!task.complete && task.date !== null && task.date < today)
-  const details = $derived(parent || places.length || task.steps[1] || (task.repeats && !task.complete) || task.tags.length)
+  const details = $derived(due || parent || places.length || task.steps[1] || (task.repeats && !task.complete) || task.tags.length)
 </script>
 
 {#snippet action(icon: IconName, name: string, key: string, run: () => void)}
@@ -64,10 +64,11 @@
   ondblclick={onedit}
 >
   <button
-    class="check"
+    class="check rank{rank}"
     role="checkbox"
     aria-checked={task.complete}
-    aria-label={task.title}
+    aria-label="{task.title}{task.priority ? `, prioritas ${task.priority}` : ''}"
+    title={task.priority ? `Prioritas ${task.priority}` : undefined}
     tabindex="-1"
     onclick={(event) => (event.stopPropagation(), ontoggle())}
     ondblclick={(event) => event.stopPropagation()}
@@ -78,9 +79,10 @@
     <span class="title">{task.title || 'Tanpa judul'}</span>
     {#if details}
       <span class="details">
+        {#if due}<span class={['due', when]}>{due}</span>{/if}
         {#if parent}<span title="Bagian dari {parent}">↳ {parent}</span>{/if}
         {#each places as place}
-          <span><Icon name={place?.area ? 'area' : 'project'} size={13} />{place?.name ?? 'Proyek tidak terbaca'}</span>
+          <span class="chip hue{place?.hue ?? ''}">{place?.name ?? 'Proyek tidak terbaca'}</span>
         {/each}
         {#if task.steps[1]}<span>{task.steps[0]} dari {task.steps[1]} subtugas</span>{/if}
         {#if task.repeats && !task.complete}<span><Icon name="repeat" size={12} />{task.repeats}</span>{/if}
@@ -94,15 +96,6 @@
     {@render action('edit', 'Edit', 'E', onedit)}
     {@render action('external', 'Buka di Notion', '⌘O', onopen)}
   </span>
-  {#if due}<span class={['due', { overdue }]}>{due}</span>{/if}
-  <span
-    class="flag rank{rank}"
-    role={task.priority ? 'img' : undefined}
-    aria-label={task.priority ? `Prioritas ${task.priority}` : undefined}
-    title={task.priority ? `Prioritas ${task.priority}` : undefined}
-  >
-    {#if task.priority}<Icon name="flag" />{/if}
-  </span>
 </li>
 
 <style>
@@ -111,35 +104,14 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    min-height: 44px;
-    padding: 7px 10px;
+    min-height: 38px;
+    padding: 6px 10px;
     border: 1px solid transparent;
     border-radius: 9px;
   }
 
-  /* A hairline between two rows, from the title on. A tinted row has edges of its own. */
-  :global(li) + li::before {
-    content: '';
-    position: absolute;
-    top: -1px;
-    left: 40px;
-    right: 10px;
-    border-top: 1px solid var(--line);
-  }
-
-  li:hover::before,
-  :global(li:hover) + li::before,
-  .current::before,
-  :global(.current) + li::before {
-    visibility: hidden;
-  }
-
   .nested {
     padding-left: 40px;
-  }
-
-  li.nested::before {
-    left: 70px;
   }
 
   li:hover {
@@ -166,7 +138,7 @@
     flex: none;
     width: 18px;
     height: 18px;
-    color: var(--muted);
+    color: light-dark(#8f8c80, #8b887e);
     border: 1.5px solid currentColor;
     border-radius: 5px;
     transition: transform 120ms var(--ease);
@@ -199,15 +171,31 @@
     opacity: 0;
   }
 
-  .check:hover {
-    color: var(--done);
-  }
-
   .check:hover path {
     opacity: 0.5;
   }
 
+  .rank0,
+  .rank1,
+  .rank2 {
+    background: color-mix(in srgb, currentColor 14%, transparent);
+  }
+
+  .rank0 {
+    color: var(--high);
+    border-width: 2px;
+  }
+
+  .rank1 {
+    color: var(--medium);
+  }
+
+  .rank2 {
+    color: var(--low);
+  }
+
   .complete .check {
+    background: none;
     color: var(--done);
   }
 
@@ -223,7 +211,7 @@
   .title {
     display: block;
     overflow: hidden;
-    font-size: 15px;
+    font-size: 14px;
     line-height: 20px;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -241,8 +229,8 @@
 
   .details {
     display: flex;
-    gap: 12px;
-    margin-top: 1px;
+    gap: 8px;
+    margin-top: 2px;
     color: var(--muted);
     font-size: 12px;
     line-height: 16px;
@@ -271,34 +259,26 @@
     display: flex;
   }
 
-  .due {
+  /* The date and the area say most, so they give way last. */
+  .details .due {
     flex: none;
-    color: var(--muted);
-    font-size: 13px;
     font-variant-numeric: tabular-nums;
   }
 
-  .overdue {
-    padding: 1px 7px;
+  .late {
     color: var(--danger);
-    background: var(--danger-soft);
-    border-radius: 6px;
   }
 
-  /* Always there, so that the dates of all rows end at one line. */
-  .flag {
-    flex: none;
-    width: 16px;
-    color: var(--priority);
+  .now {
+    color: var(--done);
   }
 
-  .rank0 :global(path) {
-    fill: currentColor;
-  }
-
-  .rank2,
-  .complete .flag {
-    color: var(--muted);
+  .details .chip {
+    flex-shrink: 0.5;
+    padding: 0 6px;
+    color: var(--hue, var(--muted-tint));
+    background: var(--hue-soft, var(--press));
+    border-radius: 5px;
   }
 
   @container (max-width: 520px) {

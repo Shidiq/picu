@@ -86,9 +86,13 @@
 
   .field {
     padding: 4px;
-    background: var(--fill);
     border: 1px solid transparent;
     border-radius: 8px;
+  }
+
+  .field:hover,
+  .field:focus-within {
+    background: var(--fill);
   }
 
   .field:has(input:focus-visible) {

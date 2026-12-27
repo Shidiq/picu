@@ -1,15 +1,18 @@
 <script lang="ts">
   // A field that holds one project or task, found by typing part of its name. Empty means none.
   import type { Choice } from './backend.ts'
+  import Icon, { type IconName } from './Icon.svelte'
 
   let {
     label,
+    icon,
     placeholder,
     value = $bindable(),
     find,
     onpick,
   }: {
     label: string
+    icon: IconName
     placeholder: string
     value: Choice | null
     find: (query: string) => Promise<Choice[]>
@@ -87,7 +90,7 @@
 </script>
 
 <div>
-  <label for={id}>{label}</label>
+  <label for={id}><Icon name={icon} />{label}</label>
   <div class="field">
     <input
       {id}
@@ -143,7 +146,10 @@
   }
 
   label {
-    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted-tint);
   }
 
   input {

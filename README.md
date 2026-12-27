@@ -24,6 +24,7 @@ Semua data di gambar fiktif.
 | `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |
 | `/` atau `⌘F` | Cari |
 | `⌘1` sampai `⌘6` | Buka Inbox, Hari ini, Mendatang, Menunggu, Semua, Selesai |
+| `⌘7` dan `⌘8` | Semua area, semua proyek |
 | `C` | Ganti antara daftar dan kalender |
 | `⌘K` | Semua perintah |
 | `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Calendar, Todoist |
@@ -37,6 +38,11 @@ Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, pro
 kembali kosong saat pindah daftar. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang bertanggal.
 
 <img src="docs/calendar.png" width="980" alt="Tampilan kalender: tugas Desember dalam kisi bulan, yang terlambat berwarna merah lembut">
+
+Halaman Proyek mengelompokkan proyek menurut kategorinya di Notion. Progres adalah jumlah tugas yang sudah selesai dari
+seluruh tugas proyek itu, termasuk yang berstatus `Delegate` dan `Decluter`.
+
+<img src="docs/projects.png" width="980" alt="Halaman Proyek: proyek per kategori, dengan bilah progres dan deadline">
 
 Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
 Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
