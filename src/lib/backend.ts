@@ -152,6 +152,11 @@ export function todoist(on?: boolean): Promise<Status | null> {
   return native ? invoke('todoist', { on }) : Promise.resolve(null)
 }
 
+/** Status of the calendar, null if it is off, after switching it if `on` is given. */
+export function calendar(on?: boolean): Promise<Status | null> {
+  return native ? invoke('calendar', { on }) : Promise.resolve(null)
+}
+
 /** The Quick Add shortcut in readable form, after changing it if `keys` is given. */
 export function shortcut(keys?: string): Promise<string> {
   return native ? invoke('shortcut', { keys }) : Promise.resolve('⌃⌥Space')
@@ -171,10 +176,11 @@ export function quick(onshow: (today: string) => void) {
   }
 }
 
-/** Follows the shell: sync status of Notion and Todoist, store changes made by sync, and the menu items Undo and Help. */
+/** Follows the shell: sync status of Notion, Todoist and Calendar, store changes made by sync, and the menu items Undo and Help. */
 export function follow(
   onStatus: (status: Status) => void,
   onTodoist: (status: Status | null) => void,
+  onCalendar: (status: Status | null) => void,
   onChange: () => void,
   onUndo: () => void,
   onHelp: (topic: 'tutorial' | 'keys') => void,
@@ -185,9 +191,11 @@ export function follow(
   listen<'tutorial' | 'keys'>('help', (event) => onHelp(event.payload))
   listen<Status>('status', (event) => onStatus(event.payload))
   listen<Status | null>('todoist', (event) => onTodoist(event.payload))
+  listen<Status | null>('calendar', (event) => onCalendar(event.payload))
   listen('changed', onChange)
   invoke<Status>('status').then(onStatus)
   todoist().then(onTodoist)
+  calendar().then(onCalendar)
   document.addEventListener('visibilitychange', () => {
     invoke('visible', { visible: !document.hidden })
   })

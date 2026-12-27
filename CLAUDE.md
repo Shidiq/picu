@@ -26,12 +26,17 @@ The Todoist mirror is off by default and has been on in production since 2026-12
 builds refuse a migrated `picu.db`, and both production and `uji` are migrated. Trials use the Todoist project "Picu Uji",
 production uses "Picu". Never send commands to anything else in the user's Todoist account.
 
+The calendar is off by default too and has been on in production since 2026-12-27. Trials write to the calendar
+"Picu Uji", production to "Picu". No migration. Design and plan: `docs/superpowers`.
+
 ## Architecture
 
 - `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
   `notion` (HTTP, error classification, property mapping), `sync` (engine and run loop). No Tauri dependency.
 - `picu-core::todoist`: `Mirror` shows Today in one Todoist project and takes back ticks. State: table `todoist` and the
   `todoist` key in `meta`. Independent of `sync`: own connection, own lock (`picu.todoist.lock`), never the outbox.
+- `picu-core::calendar`: which events the calendar should have, and the difference with those it has. Pure: no EventKit, no
+  table, no queue. Independent of `sync` and `todoist`: own connection, own lock (`picu.calendar.lock`).
 - `picu-core::app`: every UI action as one serializable `Command`, plus the undo stack.
 - `picu-core::parser`: one typed line to a task, Indonesian and English. Pure; every rule has a row in its test tables.
 - `crates/picu-cli`: developer CLI. It reads the same Keychain item as the app.
@@ -40,6 +45,7 @@ production uses "Picu". Never send commands to anything else in the user's Todoi
   `quick`: the Quick Add panel (a non-activating `NSPanel`, preloaded and hidden) and its global shortcut, kept in
   `config.json`. `reminders`: notifications scheduled with macOS itself, no timer. `refresh` in `main` updates both
   the menu bar count and the reminders after every change. `todoist`: the mirror's thread, switch and status event.
+  `calendar`: EventKit on a thread of its own: permission, reading, writing, switch and status event. `refresh` wakes it.
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
@@ -75,6 +81,12 @@ Invariants to keep:
   or deleted never does. A tick and the end of its mapping are one transaction (`store::complete`).
 - Todoist: commands name only items from the table, and none is closed or deleted while it has subtasks there.
 - Todoist: a lost project halts the mirror until the user retries. It is never recreated silently.
+- Calendar: `picu-id` in an event's notes is the only link to its task. Events without it are never touched.
+- Calendar: events are made in a narrower range than is read, or they would not be found again and be made twice.
+- Calendar: compare only what every calendar keeps. Notes are searched for the link, never compared as a whole, and
+  availability is not compared at all. Otherwise a round writes the same event forever.
+- Calendar: one way. Nothing in the calendar ever changes a task, and Picu never creates a calendar.
+- `calendar::setup` runs before the first `refresh`, which needs its state.
 - No CSS animation may start from invisible: WebKit freezes it while the window is covered.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
@@ -104,6 +116,16 @@ Invariants to keep:
 - Archiving a project keeps its items: they come back when it is restored.
 - Limits: 100 commands per request (tried); 1,000 partial and 100 full syncs per 15 minutes, 1 MiB per request (docs).
 - The free plan allows 5 projects. Creating "Picu" needs a free one.
+
+## EventKit facts verified on 2026-12-27 (macOS 27.3, Google account)
+
+- The hardened runtime needs the entitlement `personal-information.calendars` besides the usage text in `Info.plist`.
+- The permission survives rebuilds signed with "Picu Local Signing": it follows the certificate, not the `cdhash`.
+- Start trials with `open --env PICU_DIR=…`. A binary started from a terminal asks on behalf of the terminal.
+- An all-day event must end at 23:59:59 of its last day. Midnight of that day loses it.
+- Title, emoji, times and notes survive Google in both directions. Events reach Google in seconds, while changes made in
+  Google took up to 2 minutes to reach the Mac.
+- An event without a calendar has no availability.
 
 ## Keychain and signing (corrected 2026-12-22 on the login keychain)
 

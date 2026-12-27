@@ -379,7 +379,7 @@ impl Store {
         Ok(tasks)
     }
 
-    fn visible(&self, schema: &Schema) -> Result<Vec<Task>> {
+    pub(crate) fn visible(&self, schema: &Schema) -> Result<Vec<Task>> {
         let mut stmt = self.conn.prepare_cached(&format!("{SELECT_TASK} WHERE hidden IS NULL"))?;
         let rows = stmt.query_map([], read_row)?;
         rows.map(|row| row?.into_task(schema)).collect()

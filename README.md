@@ -93,6 +93,38 @@ Nama project bisa diganti di `config.json` saat Picu tertutup:
 "todoist": { "project": "Picu", "enabled": true }
 ```
 
+## Calendar
+
+Picu bisa menulis semua task bertanggal ke satu kalender di aplikasi Calendar. macOS meneruskannya ke akun kalender itu,
+jadi task tampil juga di iPhone dan iPad. Fitur ini mati sejak awal. Untuk menyalakannya:
+
+1. Buat kalender baru bernama "Picu", misalnya di Google Calendar. Jangan dibagikan: judul task akan terbaca di sana.
+2. Pastikan kalender itu tampil di aplikasi Calendar di Mac. Jika belum, aktifkan akunnya di System Settings > Internet
+   Accounts.
+3. Pilih `⌘K`, "Kirim task ke Calendar", lalu **Allow Full Access** saat macOS bertanya. Perintah yang sama
+   mematikannya lagi.
+
+Yang tampil:
+
+- Task tanpa jam menjadi acara seharian. Task berjam menjadi blok sesuai durasinya, atau 30 menit jika tidak ada jam selesai.
+- Task yang selesai diberi awalan ☁️ dan tetap di tanggalnya. Task yang sudah selesai sebelum punya acara tidak ditulis.
+- Task berulang hanya tampil untuk kejadian berikutnya.
+- Acara baru dibuat untuk task dari 1 tahun lalu sampai 2 tahun ke depan.
+
+Arahnya hanya dari Picu ke Calendar:
+
+- Mengganti judul, menggeser, atau menghapus acara tidak mengubah task. Picu mengembalikannya, paling lama 15 menit setelah
+  perubahan itu sampai di Mac.
+- Acara lain, juga yang kamu buat sendiri di kalender "Picu", tidak disentuh. Picu mengenali acaranya dari baris
+  `picu-id` di catatan acara, jadi jangan hapus baris itu.
+- Mac harus menyala dan Picu berjalan. Status "Tersinkron" berarti sudah tertulis di Mac ini, bukan sudah sampai di iPhone.
+
+Saat dimatikan, acara yang sudah ada dibiarkan. Nama kalender bisa diganti di `config.json` saat Picu tertutup:
+
+```json
+"calendar": { "name": "Picu", "enabled": true }
+```
+
 ## Memasang dan memperbarui
 
 Butuh Xcode Command Line Tools, Rust 1.90 atau lebih baru, dan Node dengan Corepack.
@@ -127,7 +159,7 @@ Buka otomatis saat login: `⌘K`, "Buka Picu saat login". Picu akan mulai di men
 | Apa | Di mana |
 | :--- | :--- |
 | Database lokal | `~/Library/Application Support/id.picu.desktop/picu.db` |
-| ID database Notion, pintasan, dan project Todoist | `~/Library/Application Support/id.picu.desktop/config.json` |
+| ID database Notion, pintasan, project Todoist, dan nama kalender | `~/Library/Application Support/id.picu.desktop/config.json` |
 | Cadangan Notion sebelum Picu mulai menulis (JSON) | `~/Library/Application Support/id.picu.desktop/backup/` |
 | Data database uji | `~/Library/Application Support/id.picu.desktop/uji/` |
 | Token Notion | Keychain login, item `picu-notion` |
@@ -224,11 +256,14 @@ Shortcuts. Task masuk ke Inbox dengan status Not started; teksnya tidak dibaca p
 
 ## Jika ada masalah
 
-Status sinkronisasi ada di kiri bawah jendela, satu baris untuk Notion dan satu untuk Todoist jika aktif. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca
-catatan konflik (nilai Notion yang tertimpa perubahanmu).
+Status sinkronisasi ada di kiri bawah jendela, satu baris untuk Notion, dan masing-masing satu untuk Todoist
+dan Calendar jika aktif. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca catatan konflik (nilai Notion yang tertimpa perubahanmu).
 
 Jika project di Todoist dihapus atau diarsipkan, kiriman ke sana berhenti sampai kamu memilih "Coba lagi". Picu lalu
 memakai project dengan nama itu jika ada, atau membuatnya lagi.
+
+Jika izin Calendar pernah ditolak, pilih Full Access untuk Picu di System Settings > Privacy & Security > Calendars, lalu
+buka Picu lagi.
 
 Catatan untuk pengembangan ada di `CLAUDE.md`.
 

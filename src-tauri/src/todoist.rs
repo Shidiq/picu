@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use picu_core::{Mirror, MirrorConfig, Signal, Status, keychain};
-use serde_json::{Value, json};
+use serde_json::json;
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::watch;
@@ -30,7 +30,7 @@ impl Todoist {
 
 pub fn setup(app: &AppHandle, dir: &Path) -> std::io::Result<()> {
     // An unreadable file is reported by the Notion sync, which cannot run without it.
-    let project = enabled(&config::read(dir).unwrap_or_default()["todoist"]);
+    let project = config::enabled(&config::read(dir).unwrap_or_default()["todoist"], "project");
     let status = project.as_ref().map(|_| Status::Pending { count: 0 });
     let (project, wanted) = watch::channel(project);
     let (signals, receiver) = unbounded_channel();
@@ -46,24 +46,13 @@ pub fn todoist(app: AppHandle, state: State<Todoist>, on: Option<bool>) -> Resul
     if let Some(on) = on {
         let dir = crate::data_dir(&app).map_err(|e| e.to_string())?;
         let failed = |e: std::io::Error| format!("Pengaturan Todoist tidak tersimpan: {e}");
-        let project = project(&config::read(&dir).map_err(failed)?["todoist"]);
+        let project = config::name(&config::read(&dir).map_err(failed)?["todoist"], "project");
         config::set(&dir, "todoist", json!({ "project": project, "enabled": on })).map_err(failed)?;
         *state.status.lock().unwrap_or_else(PoisonError::into_inner) =
             on.then_some(Status::Pending { count: 0 });
         state.project.send_replace(on.then_some(project));
     }
     Ok(state.status.lock().unwrap_or_else(PoisonError::into_inner).clone())
-}
-
-/// A trial on another data folder must never end up in the real project.
-fn project(block: &Value) -> String {
-    let fallback = if std::env::var_os("PICU_DIR").is_some() { "Picu Uji" } else { "Picu" };
-    block["project"].as_str().map(str::trim).filter(|name| !name.is_empty()).unwrap_or(fallback).to_owned()
-}
-
-/// The feature is off without a block, and on with one unless it says otherwise.
-fn enabled(block: &Value) -> Option<String> {
-    (block.is_object() && block["enabled"] != false).then(|| project(block))
 }
 
 fn run(
@@ -163,17 +152,4 @@ fn publish(app: &AppHandle, status: Status) {
         *current = Some(status.clone());
     }
     let _ = app.emit("todoist", Some(status));
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn off_unless_the_block_is_there() {
-        assert_eq!(enabled(&json!({})["todoist"]), None);
-        assert_eq!(enabled(&json!({ "project": "A" })).as_deref(), Some("A"));
-        assert_eq!(enabled(&json!({ "project": "A", "enabled": false })), None);
-        assert!(enabled(&json!({ "project": " " })).is_some_and(|name| name.starts_with("Picu")));
-    }
 }

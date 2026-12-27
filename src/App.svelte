@@ -10,6 +10,7 @@
   import Shortcut from './lib/Shortcut.svelte'
   import Tutorial from './lib/Tutorial.svelte'
   import {
+    calendar,
     call,
     follow,
     loginItem,
@@ -64,6 +65,8 @@
   let status = $state.raw<Status>({ state: 'synced' })
   /** Null while the Todoist mirror is off. */
   let mirror = $state.raw<Status | null>(null)
+  /** Null while tasks are not sent to Calendar. */
+  let agenda = $state.raw<Status | null>(null)
   let dialog = $state.raw<Dialog | null>(null)
   let toast = $state.raw<{ text: string; undo: boolean; error: boolean } | null>(null)
   let currentId = $state<string | null>(null)
@@ -288,6 +291,19 @@
     }
   }
 
+  async function toggleCalendar() {
+    try {
+      agenda = await calendar(!agenda)
+      say(
+        agenda
+          ? 'Task bertanggal akan ditulis ke Calendar'
+          : 'Penulisan ke Calendar dimatikan. Acara yang sudah ada di sana dibiarkan',
+      )
+    } catch (error) {
+      say(String(error), { error: true })
+    }
+  }
+
   async function showDetails() {
     dialog = { kind: 'details', details: await call<SyncDetails>({ cmd: 'details' }) }
   }
@@ -365,7 +381,10 @@
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
       ...(native
-        ? [{ label: 'Kirim Hari ini ke Todoist', hint: mirror ? 'aktif' : 'nonaktif', run: toggleTodoist }]
+        ? [
+            { label: 'Kirim Hari ini ke Todoist', hint: mirror ? 'aktif' : 'nonaktif', run: toggleTodoist },
+            { label: 'Kirim task ke Calendar', hint: agenda ? 'aktif' : 'nonaktif', run: toggleCalendar },
+          ]
         : []),
       { label: 'Tutorial', run: () => showHelp('tutorial') },
       { label: 'Daftar pintasan keyboard', hint: '⌘/', run: () => showHelp('keys') },
@@ -502,6 +521,7 @@
   follow(
     (next) => (status = next),
     (next) => (mirror = next),
+    (next) => (agenda = next),
     load,
     undoFocused,
     showHelp,
@@ -578,6 +598,7 @@
       <button class="sync" onclick={showDetails}>
         {@render service('Notion', status)}
         {#if mirror}{@render service('Todoist', mirror)}{/if}
+        {#if agenda}{@render service('Calendar', agenda)}{/if}
       </button>
     </div>
     <!-- A focusable separator is a widget in ARIA; Svelte only knows the static kind. -->
@@ -701,6 +722,7 @@
     details={dialog.details}
     {status}
     {mirror}
+    {agenda}
     {today}
     projects={side?.projects ?? []}
     onretry={() => run({ cmd: 'retry' }).then(closeDialog)}

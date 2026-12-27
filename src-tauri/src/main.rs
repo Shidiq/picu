@@ -1,5 +1,6 @@
 //! Desktop shell: windows, menu bar, the command bridge, and a thread that runs the sync engine.
 
+mod calendar;
 mod config;
 mod login;
 mod quick;
@@ -51,8 +52,9 @@ fn call(window: WebviewWindow, shell: State<Shell>, command: Command) -> Result<
     Ok(result)
 }
 
-/// Brings the menu bar and the notifications in line with the store.
+/// Brings the menu bar, the notifications and the calendar in line with the store.
 fn refresh(app: &AppHandle) {
+    calendar::changed(app);
     // The lock must be gone before the tray call, which may wait for the main thread.
     let agenda = app.state::<Shell>().app.lock().unwrap_or_else(PoisonError::into_inner).agenda();
     // The next change tries again, and the task list itself reports store errors.
@@ -163,6 +165,8 @@ fn main() {
             quick::setup(app.handle(), &dir)?;
             tray(app.handle())?;
             reminders::setup(app.handle());
+            // Before the first refresh, which already tells it about changes.
+            calendar::setup(app.handle(), &dir)?;
             refresh(app.handle());
             todoist::setup(app.handle(), &dir)?;
             let handle = app.handle().clone();
@@ -190,6 +194,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             call,
+            calendar::calendar,
             status,
             visible,
             open_in_notion,

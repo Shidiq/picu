@@ -6,6 +6,7 @@
     details,
     status,
     mirror,
+    agenda,
     projects,
     today,
     onretry,
@@ -16,6 +17,8 @@
     status: Status
     /** Null while the Todoist mirror is off. */
     mirror: Status | null
+    /** Null while tasks are not sent to Calendar. */
+    agenda: Status | null
     projects: Project[]
     today: string
     onretry: () => void
@@ -86,6 +89,17 @@
         <p>Task Hari ini sedang disamakan dengan Todoist.</p>
       {:else}
         <p>Task Hari ini sudah sama di Todoist.</p>
+      {/if}
+    {/if}
+
+    {#if agenda}
+      <h2>Calendar</h2>
+      {#if agenda.state === 'failed'}
+        <p class="reason">{agenda.reason}</p>
+      {:else if agenda.state === 'synced'}
+        <p>Task bertanggal sudah ditulis ke Calendar di Mac ini. macOS yang meneruskannya ke perangkat lain.</p>
+      {:else}
+        <p>Task bertanggal sedang ditulis ke Calendar.</p>
       {/if}
     {/if}
 

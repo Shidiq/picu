@@ -25,6 +25,18 @@ pub fn set(dir: &Path, key: &str, value: Value) -> Result<()> {
     std::fs::rename(new, path)
 }
 
+/// Name of what an optional feature writes to, kept under `key` in its block.
+/// A trial on another data folder must never end up in the real one.
+pub fn name(block: &Value, key: &str) -> String {
+    let fallback = if std::env::var_os("PICU_DIR").is_some() { "Picu Uji" } else { "Picu" };
+    block[key].as_str().map(str::trim).filter(|name| !name.is_empty()).unwrap_or(fallback).to_owned()
+}
+
+/// A feature is off without a block, and on with one unless it says otherwise.
+pub fn enabled(block: &Value, key: &str) -> Option<String> {
+    (block.is_object() && block["enabled"] != false).then(|| name(block, key))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -45,5 +57,13 @@ mod tests {
         assert!(set(&dir, "shortcut", "x".into()).is_err());
         assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), b"{ rusak");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn off_unless_the_block_is_there() {
+        assert_eq!(enabled(&json!({})["todoist"], "project"), None);
+        assert_eq!(enabled(&json!({ "project": "A" }), "project").as_deref(), Some("A"));
+        assert_eq!(enabled(&json!({ "project": "A", "enabled": false }), "project"), None);
+        assert!(enabled(&json!({ "name": " " }), "name").is_some_and(|name| name.starts_with("Picu")));
     }
 }
