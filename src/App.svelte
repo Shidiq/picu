@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte'
   import Areas from './lib/Areas.svelte'
+  import Board from './lib/Board.svelte'
   import Composer from './lib/Composer.svelte'
   import Details from './lib/Details.svelte'
   import Editor from './lib/Editor.svelte'
@@ -37,7 +38,7 @@
     type View,
   } from './lib/backend.ts'
   import { addDays, daysBetween, label, longLabel, nextMonday } from './lib/dates.ts'
-  import { arrange, hues, listed, NO_FILTER, type Filter, type Sort } from './lib/list.ts'
+  import { arrange, columns, DONE, hues, listed, NO_FILTER, type Filter, type Layout, type Sort } from './lib/list.ts'
 
   type Dialog =
     | { kind: 'palette' }
@@ -48,7 +49,6 @@
     | { kind: 'shortcut' }
     | { kind: 'settings' | 'tutorial' | 'keys' }
 
-  type Layout = 'list' | 'calendar'
   const isTasks = (page: Page): page is View => page.kind !== 'areas' && page.kind !== 'projects'
 
   const VIEWS = [
@@ -58,6 +58,11 @@
     { kind: 'waiting', name: 'Menunggu' },
     { kind: 'all', name: 'Semua' },
     { kind: 'completed', name: 'Selesai' },
+  ] as const
+  const LAYOUTS = [
+    { kind: 'list', name: 'Daftar', icon: 'all' },
+    { kind: 'board', name: 'Kanban', icon: 'board' },
+    { kind: 'calendar', name: 'Kalender', icon: 'calendar' },
   ] as const
   /** What an empty list says, and why it is empty. */
   const EMPTY: Record<View['kind'], [string, string]> = {
@@ -109,6 +114,11 @@
   const projects = $derived(new Map(side?.projects.map((p) => [p.id, p])))
   /** From these two, the calendar shows every task with a date: a month of only today would be empty. */
   const wide = $derived(layout === 'calendar' && (view.kind === 'today' || view.kind === 'upcoming'))
+  /** Only Today has a board. Elsewhere that choice shows the list, and is still there on the way back. */
+  const layouts = $derived(LAYOUTS.filter((l) => l.kind !== 'board' || view.kind === 'today'))
+  const shape = $derived(layouts.some((l) => l.kind === layout) ? layout : 'list')
+  /** The one `C` turns to. */
+  const nextLayout = $derived(layouts[(layouts.findIndex((l) => l.kind === shape) + 1) % layouts.length]!)
   const isArea = $derived(view.kind === 'project' && !!projects.get(view.arg)?.area)
   const headingIcon = $derived.by((): IconName => {
     if (wide) return 'calendar'
@@ -142,9 +152,11 @@
     }
     return [{ name: '', rows: arranged }]
   })
+  const board = $derived(shape === 'board' ? columns(arranged, side?.statuses ?? []) : [])
   /** The tasks the keyboard moves through: what is on screen, in that order. */
   const rows = $derived.by(() => {
-    if (layout === 'list') return sections.flatMap((s) => (folded.includes(s.name) ? [] : s.rows))
+    if (shape === 'board') return board.flatMap((c) => c.rows)
+    if (shape === 'list') return sections.flatMap((s) => (folded.includes(s.name) ? [] : s.rows))
     const due = (task: Task) => `${task.date} ${task.time ?? ''}`
     return arranged.filter((r) => r.date).sort((a, b) => due(a).localeCompare(due(b)))
   })
@@ -358,6 +370,26 @@
     await load()
   }
 
+  function put(task: Task, status: string) {
+    if (status === DONE) complete(task)
+    else run({ cmd: 'update', id: task.id, status }, `Status ${status}: ${task.title}`)
+  }
+
+  /** The arrow keys on the board: to the next column with tasks, or with the task to the next one that takes it. */
+  function sideways(step: 1 | -1, carry: boolean) {
+    const from = board.findIndex((c) => c.rows.some((r) => r.id === currentId))
+    if (from < 0) return
+    const beside = step > 0 ? board.slice(from + 1) : board.slice(0, from).reverse()
+    if (carry) {
+      const to = beside.find((c) => c.target)?.status
+      if (to) put(current!, to)
+      return
+    }
+    const at = board[from]!.rows.findIndex((r) => r.id === currentId)
+    const rows = beside.find((c) => c.rows.length)?.rows
+    if (rows) select(rows[Math.min(at, rows.length - 1)]!.id)
+  }
+
   function prioritize(task: Task, rank: number) {
     const chosen = side?.priorities[rank]
     if (!chosen) return
@@ -505,9 +537,13 @@
         : []),
       { label: 'Urungkan', hint: '⌘Z', run: undo },
       { label: 'Cari', hint: '/', run: () => panel.focusSearch() },
-      layout === 'list'
-        ? { label: 'Tampilkan sebagai kalender', hint: 'C', run: () => void arrangeAs('calendar') }
-        : { label: 'Tampilkan sebagai daftar', hint: 'C', run: () => void arrangeAs('list') },
+      ...layouts
+        .filter((l) => l.kind !== shape)
+        .map((l) => ({
+          label: `Tampilkan sebagai ${l.name.toLowerCase()}`,
+          hint: l === nextLayout ? 'C' : undefined,
+          run: () => void arrangeAs(l.kind),
+        })),
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Pengaturan', hint: '⌘,', run: () => showDialog('settings') },
@@ -561,6 +597,11 @@
       case 'k':
         select(rows[Math.max(index - 1, 0)]?.id)
         break
+      case 'ArrowLeft':
+      case 'ArrowRight':
+        if (shape !== 'board') return
+        sideways(event.key === 'ArrowRight' ? 1 : -1, event.shiftKey)
+        break
       case '/':
         panel.focusSearch(true)
         break
@@ -568,7 +609,7 @@
         startAdding()
         break
       case 'c':
-        if (!overview) arrangeAs(layout === 'list' ? 'calendar' : 'list')
+        if (!overview) arrangeAs(nextLayout.kind)
         break
       case 'T':
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
@@ -605,6 +646,13 @@
     event.preventDefault()
   }
 
+  /** The webview would leave Picu to open a file that is dropped on it. */
+  function refuseFiles(event: DragEvent) {
+    if (!event.dataTransfer?.types.includes('Files')) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'none'
+  }
+
   /** Renders the next batch when the end of a long list comes into view. */
   function more(sentinel: HTMLElement) {
     const observer = new IntersectionObserver((entries) => {
@@ -639,7 +687,25 @@
   shortcut().catch((error) => say(String(error), { error: true }))
 </script>
 
-<svelte:window {onkeydown} onfocus={load} />
+<svelte:window {onkeydown} onfocus={load} ondragover={refuseFiles} ondrop={refuseFiles} />
+
+{#snippet row(task: Task, card = false)}
+  <Row
+    {task}
+    {card}
+    {today}
+    {projects}
+    priorities={side?.priorities ?? []}
+    current={task.id === currentId}
+    within={view.kind === 'project' ? view.arg : null}
+    ontoggle={() => toggle(task)}
+    onselect={() => select(task.id)}
+    onedit={() => (dialog = { kind: 'edit', task })}
+    ondate={() => (dialog = { kind: 'date', tasks: [task] })}
+    onmove={() => (dialog = { kind: 'project', task })}
+    onopen={() => open(task)}
+  />
+{/snippet}
 
 <div class="app">
   <SidebarPanel
@@ -673,7 +739,8 @@
           tasks={all}
           {filter}
           {sort}
-          {layout}
+          layout={shape}
+          {layouts}
           order={view.kind === 'completed' ? 'Terakhir selesai' : 'Deadline'}
           {projects}
           priorities={side?.priorities ?? []}
@@ -721,6 +788,10 @@
           onedit={(task) => (dialog = { kind: 'edit', task })}
           onundated={showUndated}
         />
+      {:else if shape === 'board' && arranged.length}
+        <Board columns={board} onselect={(task) => (currentId = task.id)} onput={put}>
+          {#snippet card(task)}{@render row(task, true)}{/snippet}
+        </Board>
       {:else}
         {#each shown as section (section.name)}
           {#if section.name}
@@ -738,22 +809,7 @@
             </div>
           {/if}
           <ul aria-label={section.name || heading}>
-            {#each section.rows as task (task.id)}
-              <Row
-                {task}
-                {today}
-                {projects}
-                priorities={side.priorities}
-                current={task.id === currentId}
-                within={view.kind === 'project' ? view.arg : null}
-                ontoggle={() => toggle(task)}
-                onselect={() => select(task.id)}
-                onedit={() => (dialog = { kind: 'edit', task })}
-                ondate={() => (dialog = { kind: 'date', tasks: [task] })}
-                onmove={() => (dialog = { kind: 'project', task })}
-                onopen={() => open(task)}
-              />
-            {/each}
+            {#each section.rows as task (task.id)}{@render row(task)}{/each}
           </ul>
         {/each}
         {#if rows.length > limit}

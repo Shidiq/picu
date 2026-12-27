@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Project, Task } from './backend.ts'
-  import Icon from './Icon.svelte'
-  import { NO_FILTER, type Due, type Filter, type Sort } from './list.ts'
+  import Icon, { type IconName } from './Icon.svelte'
+  import { NO_FILTER, type Due, type Filter, type Layout, type Sort } from './list.ts'
   import Menu, { type Group } from './Menu.svelte'
 
   let {
@@ -9,6 +9,7 @@
     filter,
     sort,
     layout,
+    layouts,
     order,
     projects,
     priorities,
@@ -20,14 +21,16 @@
     tasks: Task[]
     filter: Filter
     sort: Sort
-    layout: 'list' | 'calendar'
+    layout: Layout
+    /** What this list can be shown as. */
+    layouts: readonly { kind: Layout; name: string; icon: IconName }[]
     /** What the list is sorted by on its own. */
     order: string
     projects: Map<string, Project>
     priorities: string[]
     onfilter: (filter: Filter) => void
     onsort: (sort: Sort) => void
-    onlayout: (layout: 'list' | 'calendar') => void
+    onlayout: (layout: Layout) => void
   } = $props()
 
   const filtered = $derived(!!(filter.priority || filter.due || filter.place))
@@ -79,7 +82,7 @@
   />
   <Menu name="Kategori" value={filter.place} groups={places} onpick={(place) => onfilter({ ...filter, place })} />
   <span class="space"></span>
-  {#if layout === 'list'}
+  {#if layout !== 'calendar'}
     <Menu
       name="Urutkan"
       icon="sort"
@@ -98,12 +101,11 @@
     />
   {/if}
   <div class="layout" role="group" aria-label="Tampilan">
-    <button aria-label="Daftar" title="Daftar  C" aria-pressed={layout === 'list'} onclick={() => onlayout('list')}>
-      <Icon name="all" />
-    </button>
-    <button aria-label="Kalender" title="Kalender  C" aria-pressed={layout === 'calendar'} onclick={() => onlayout('calendar')}>
-      <Icon name="calendar" />
-    </button>
+    {#each layouts as { kind, name, icon } (kind)}
+      <button aria-label={name} title="{name}  C" aria-pressed={layout === kind} onclick={() => onlayout(kind)}>
+        <Icon name={icon} />
+      </button>
+    {/each}
   </div>
 </div>
 

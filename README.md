@@ -25,7 +25,8 @@ Semua data di gambar fiktif.
 | `/` atau `⌘F` | Cari |
 | `⌘1` sampai `⌘6` | Buka Inbox, Hari ini, Mendatang, Menunggu, Semua, Selesai |
 | `⌘7` dan `⌘8` | Semua area, semua proyek |
-| `C` | Ganti antara daftar dan kalender |
+| `C` | Ganti antara daftar, kanban (hanya di Hari ini), dan kalender |
+| `←` `→` / `⇧←` `⇧→` | Di kanban: pindah kolom / geser tugas ke kolom sebelah |
 | `⌘K` | Semua perintah |
 | `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Google Calendar, Todoist |
 | `⌘Z` | Urungkan |
@@ -34,7 +35,7 @@ Semua data di gambar fiktif.
 
 Panduan singkatnya ada di menu Help, "Tutorial".
 
-### Daftar dan kalender
+### Daftar, kanban, dan kalender
 
 - Warna kotak centang menunjukkan prioritas: merah Tinggi, kuning Sedang, biru Rendah. Tanggal merah berarti terlambat,
   hijau berarti hari ini.
@@ -42,7 +43,11 @@ Panduan singkatnya ada di menu Help, "Tutorial".
   form edit.
 - Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, proyek, atau tag), lalu diurutkan.
   Filter kembali kosong saat pindah daftar.
-- `C` mengganti daftar menjadi kalender. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang
+- Hari ini bisa dilihat sebagai kanban menurut status: Backlog, In progress, Waiting for, dan Selesai. Geser tugas ke
+  kolom lain untuk mengubah statusnya. Melepasnya di Selesai sama dengan mencentangnya, lalu tugas itu hilang dari papan.
+- Kolom `Not started` hanya muncul jika ada tugas berstatus itu dari Notion, dan tidak bisa menjadi tujuan: tugas bertanggal
+  selalu menjadi `Backlog`. `Delegate` dan `Decluter` diatur lewat form edit.
+- `C` mengganti tampilan. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang
   bertanggal. Tombol "tanpa tanggal" membuka tugas yang tidak muncul di kisi.
 
 <img src="docs/calendar.png" width="980" alt="Tampilan kalender: tugas Desember dalam kisi bulan, yang terlambat berwarna merah lembut">

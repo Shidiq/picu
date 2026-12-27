@@ -6,6 +6,7 @@
   let {
     task,
     current,
+    card = false,
     today,
     projects,
     priorities,
@@ -19,6 +20,8 @@
   }: {
     task: Task
     current: boolean
+    /** On the board: narrow, and it can be dragged. */
+    card?: boolean
     today: string
     projects: Map<string, Project>
     priorities: string[]
@@ -57,7 +60,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
 <li
   data-id={task.id}
-  class={{ current, complete: task.complete, nested: task.nested }}
+  class={{ current, card, complete: task.complete, nested: task.nested }}
+  draggable={card}
   tabindex={current ? 0 : -1}
   aria-current={current}
   onclick={onselect}
@@ -82,7 +86,7 @@
         {#if due}<span class={['due', when]}>{due}</span>{/if}
         {#if parent}<span title="Bagian dari {parent}">↳ {parent}</span>{/if}
         {#each places as place}
-          <span class="chip hue{place?.hue ?? ''}">{place?.name ?? 'Proyek tidak terbaca'}</span>
+          <span class="chip hue{place?.hue ?? ''}" title={place?.name}>{place?.name ?? 'Proyek tidak terbaca'}</span>
         {/each}
         {#if task.steps[1]}<span>{task.steps[0]} dari {task.steps[1]} subtugas</span>{/if}
         {#if task.repeats && !task.complete}<span><Icon name="repeat" size={12} />{task.repeats}</span>{/if}
@@ -279,6 +283,47 @@
     color: var(--hue, var(--muted-tint));
     background: var(--hue-soft, var(--press));
     border-radius: 5px;
+  }
+
+  .card {
+    align-items: flex-start;
+    padding: 8px 10px;
+    background: var(--sheet);
+    border-color: var(--line);
+  }
+
+  /* The usual tint is the color of the column. */
+  .card:hover:not(.current) {
+    background: var(--sheet);
+    border-color: var(--select-line);
+  }
+
+  .card .check {
+    margin-top: 1px;
+  }
+
+  .card .title {
+    display: -webkit-box;
+    overflow-wrap: anywhere;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+
+  .card .details {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+  }
+
+  /* Alone on its line, a factor below 1 would leave part of the excess outside the card. */
+  .card .details .chip {
+    flex-shrink: 1;
+  }
+
+  /* The buttons would cover the title. The keys and the edit form do the same. */
+  .card:hover .actions {
+    display: none;
   }
 
   @container (max-width: 520px) {

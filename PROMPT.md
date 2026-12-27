@@ -110,7 +110,7 @@ Autentikasi memakai internal connection yang saya buat sendiri dan hanya diberi 
 
 **Sistem:** ikon menu bar dengan jumlah task hari ini, notifikasi lokal untuk task yang memiliki jam, launch at login (opsional), dan mode terang/gelap mengikuti sistem.
 
-**Tidak termasuk versi 1:** editor isi page, kolaborasi, Kanban, statistik, versi mobile, versi Windows, fitur AI. Jangan menambahkannya.
+**Tidak termasuk versi 1:** editor isi page, kolaborasi, statistik, versi mobile, versi Windows, fitur AI. Jangan menambahkannya. (Kanban semula ada di sini. Sejak 2026-12-27 Hari ini punya kanban, atas permintaan pengguna.)
 
 ## Tampilan
 

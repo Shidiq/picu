@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Task } from './backend.ts'
-import { arrange, categoryName, dueKind, hues, NO_FILTER, type Filter, type Sort } from './list.ts'
+import { arrange, categoryName, columns, dueKind, hues, NO_FILTER, type Filter, type Sort } from './list.ts'
 
 const today = '2026-12-22'
 const task = (id: string, more: Partial<Task> = {}) =>
@@ -41,6 +41,23 @@ test('a subtask without its parent is no longer indented', () => {
   const [alone] = arrange(rows, { ...NO_FILTER, place: '@meeting' }, 'default', [], today)
   assert.equal(alone!.nested, false)
   assert.equal(rows[1]!.nested, true)
+})
+
+test('the board has a column per status, and shows statuses it cannot set', () => {
+  const statuses = ['Not started', 'Backlog', 'In progress', 'Waiting for', 'Done', 'Delegate', 'Decluter']
+  const board = (rows: Task[], options = statuses) =>
+    columns(rows, options).map((c) => `${c.name}${c.target ? '' : '!'}:${c.rows.map((r) => r.id).join(' ')}`)
+  assert.deepEqual(board([]), ['Backlog:', 'In progress:', 'Waiting for:', 'Selesai:'])
+  const tasks = [
+    task('a', { status: 'Waiting for' }),
+    task('b', { status: 'Not started' }),
+    task('c', { status: 'Backlog' }),
+    task('d', { status: null }),
+    task('e', { status: 'Waiting for' }),
+  ]
+  assert.deepEqual(board(tasks), ['Not started!:b', 'Tanpa status!:d', 'Backlog:c', 'In progress:', 'Waiting for:a e', 'Selesai:'])
+  // A status that Notion does not have is never offered, and its tasks stay visible.
+  assert.deepEqual(board([task('a', { status: 'Backlog' })], ['Done']), ['Backlog!:a', 'Selesai:'])
 })
 
 test('areas keep their color when others come and go', () => {

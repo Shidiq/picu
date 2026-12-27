@@ -50,6 +50,10 @@
       <kbd>T</kbd> untuk jadwal ulang, <kbd>M</kbd> untuk pindah proyek, atau <kbd>E</kbd> untuk edit.
     </p>
     <p>
+      Tekan <kbd>C</kbd> untuk melihatnya sebagai kanban. Geser tugas ke kolom lain untuk mengubah statusnya, atau ke Selesai
+      untuk menyelesaikannya.
+    </p>
+    <p>
       Salah tekan? <kbd>⌘Z</kbd> mengurungkan. Tepat setelah menambah tugas, <kbd>⌘Z</kbd> juga memindahkan page-nya ke trash
       Notion.
     </p>

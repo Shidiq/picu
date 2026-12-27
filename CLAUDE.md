@@ -49,7 +49,7 @@ The calendar is off by default too and has been on in production since 2026-12-2
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
-  `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row`, `Month`, `Areas` and `Projects`
+  `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row`, `Month`, `Board`, `Areas` and `Projects`
   only show and report. `lib/list.ts` filters and sorts what the core returned, and is pure.
   `areas` and `projects` are pages of the UI, not views of the core: they show the sidebar's own data.
 
@@ -71,6 +71,10 @@ Invariants to keep:
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
 - `rows` in `App` is what is on screen, in that order: filtered, sorted, without closed sections. Keys act on
   nothing else, so whatever hides a task must also move `currentId` (`keepCurrent`, `turn`).
+- The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a
+  target, because the core turns a dated one into `Backlog`. Selesai goes through `complete`, like the checkbox.
+- `dragDropEnabled` stays false for the main window: Tauri's own handler swallows every drag inside the page. That is why
+  `App` refuses dropped files itself.
 - Colors (`app.css`): ink for what can be acted on, never an accent. Red late, failed or priority Tinggi, amber Sedang,
   blue Rendah, green today and done. The eight `.hue` classes belong to areas. `hues` chooses them, `localStorage` keeps them.
   Text on a tinted surface uses `--muted-tint`.

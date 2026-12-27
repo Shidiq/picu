@@ -3,6 +3,7 @@ import type { Project, Task } from './backend.ts'
 import { daysBetween } from './dates.ts'
 
 export type Due = '' | 'overdue' | 'today' | 'week' | 'later' | 'none'
+export type Layout = 'list' | 'board' | 'calendar'
 export type Sort = 'default' | 'priority' | 'title'
 
 /** Empty strings do not filter. */
@@ -50,6 +51,37 @@ export function arrange(rows: Task[], filter: Filter, sort: Sort, priorities: st
   if (sort === 'priority') families.sort(([a], [b]) => rank(a!) - rank(b!))
   if (sort === 'title') families.sort(([a], [b]) => a!.title.localeCompare(b!.title, 'id', { numeric: true }))
   return families.flat()
+}
+
+export interface Column {
+  name: string
+  status: string | null
+  /** Whether tasks can be moved here. */
+  target: boolean
+  rows: Task[]
+}
+
+export const DONE = 'Done'
+
+/**
+ * The columns of the board of Today. A dated task that is set to `Not started` becomes `Backlog` in the core, so that
+ * status, like every unknown one, only has a column while a task has it, and takes none.
+ */
+export function columns(rows: Task[], statuses: string[]): Column[] {
+  const targets = ['Backlog', 'In progress', 'Waiting for'].filter((status) => statuses.includes(status))
+  const others = new Set(rows.map((r) => r.status).filter((status) => !status || !targets.includes(status)))
+  const column = (status: string | null, target: boolean): Column => ({
+    name: status ?? 'Tanpa status',
+    status,
+    target,
+    rows: rows.filter((r) => r.status === status),
+  })
+  return [
+    ...[...others].map((status) => column(status, false)),
+    ...targets.map((status) => column(status, true)),
+    // Always empty: a finished task leaves Today.
+    { name: 'Selesai', status: DONE, target: true, rows: [] },
+  ]
 }
 
 /** Projects worth listing: open ones, and closed ones that still have active tasks. */
