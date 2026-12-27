@@ -395,6 +395,60 @@ async fn discarding_a_new_task_forgets_it_or_trashes_its_page() {
 }
 
 #[tokio::test]
+async fn a_task_taken_back_before_its_create_arrived_is_not_sent_again() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    world.notion(|n| n.faults.push(("POST /pages", Fault::Hang)));
+    let id = store.create(Fields::new("a")).unwrap();
+    assert!(engine.push().await.is_err());
+    store.discard_created(&id).unwrap();
+    drain(&mut engine, &store).await;
+    assert_eq!(store.task(&id).unwrap(), None);
+    world.notion(|n| assert_eq!((n.pages.len(), n.count("POST /pages")), (0, 1)));
+}
+
+#[tokio::test]
+async fn taking_a_task_back_while_its_page_is_being_read_is_no_error() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let id = store.create(Fields::new("a")).unwrap();
+    engine.push().await.unwrap();
+    store.edit(&id, |f| f.title = "b".into()).unwrap();
+    world.notion(|n| n.latency = Duration::from_millis(60));
+    let (pushed, ()) = tokio::join!(engine.push(), async {
+        while world.notion(|n| n.count("GET /pages")) == 0 {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        store.discard_created(&id).unwrap();
+    });
+    pushed.unwrap();
+    assert_eq!(store.pending().unwrap(), 0);
+    world.notion(|n| assert!(n.pages.values().all(|p| p["in_trash"] == true)));
+}
+
+#[tokio::test]
+async fn a_pull_that_brings_nothing_new_reports_no_change() {
+    let world = World::new().await;
+    let (store, mut engine) = (world.store(), world.engine());
+    let id = world.notion(|n| n.add(json!({ "Nama Task": title("a") })));
+    let mut changes = engine.changes();
+    engine.pull().await.unwrap();
+    engine.reconcile().await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    changes.mark_unchanged();
+
+    engine.pull().await.unwrap();
+    engine.reconcile().await.unwrap();
+    assert!(!changes.has_changed().unwrap());
+
+    // The same minute, so only the values tell.
+    world.notion(|n| n.edit(&id, json!({ "Nama Task": title("b") })));
+    engine.pull().await.unwrap();
+    assert!(changes.has_changed().unwrap());
+    assert_eq!(store.task(&id).unwrap().unwrap().fields.title, "b");
+}
+
+#[tokio::test]
 async fn unknown_status_stays_visible_and_ranges_survive() {
     let world = World::new().await;
     let (mut store, mut engine) = (world.store(), world.engine());

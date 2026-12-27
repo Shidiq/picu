@@ -687,7 +687,7 @@ impl Mirror {
                 Status::Failed { count, reason: error.to_string() }
             }
             (_, Some((row, reason))) => {
-                let title = self.store.task(&row.task_id)?.map_or("Task".into(), |t| title(&t));
+                let title = self.store.task(&row.task_id)?.map_or("Tugas".into(), |t| title(&t));
                 Status::Failed { count, reason: format!("{title}: {reason}") }
             }
             // A hiccup is not worth alarming anyone about, a lasting one is.

@@ -189,7 +189,8 @@ impl Engine {
             }
             self.store.unsend(entry.seq)?;
         }
-        self.check_options(&self.store.patch(entry.seq)?).await?;
+        let Some(patch) = self.store.patch(entry.seq)? else { return Ok(()) };
+        self.check_options(&patch).await?;
         if !self.settle_parent(entry, &schema).await? {
             return Ok(());
         }
@@ -217,7 +218,8 @@ impl Engine {
             .into());
         }
         self.store.absorb(&entry.task_id, &page)?;
-        self.check_options(&self.store.patch(entry.seq)?).await?;
+        let Some(patch) = self.store.patch(entry.seq)? else { return Ok(()) };
+        self.check_options(&patch).await?;
         let schema = self.cached_schema().await?;
         if !self.settle_parent(entry, &schema).await? {
             return Ok(());
@@ -236,7 +238,8 @@ impl Engine {
     /// Makes a queued parent something Notion accepts: the ID of a page that exists, or no change at all,
     /// because the task matters more than the link. `false` means the entry cannot be sent yet.
     async fn settle_parent(&mut self, entry: &Entry, schema: &Schema) -> Result<bool> {
-        let Some(queued) = self.store.patch(entry.seq)?.remove("parent") else { return Ok(true) };
+        let queued = self.store.patch(entry.seq)?.and_then(|mut patch| patch.remove("parent"));
+        let Some(queued) = queued else { return Ok(true) };
         let page_id = match queued.as_str() {
             _ if !schema.has(PARENT) => None,
             None => return Ok(true),
@@ -297,7 +300,10 @@ impl Engine {
 
     async fn refresh_schema(&mut self) -> Result<Schema> {
         let schema = self.api.schema().await?;
-        self.store.set_meta("schema", &schema)?;
+        if self.store.meta("schema")?.as_ref() != Some(&schema) {
+            self.store.set_meta("schema", &schema)?;
+            self.changed();
+        }
         Ok(schema)
     }
 
@@ -314,8 +320,9 @@ impl Engine {
     async fn pull_changes(&mut self) -> Result<()> {
         let schema = self.cached_schema().await?;
         let projects = self.api.projects().await?;
-        self.store.replace_projects(&projects)?;
-        self.changed();
+        if self.store.replace_projects(&projects)? {
+            self.changed();
+        }
 
         let cursor: Option<DateTime<Utc>> = self.store.meta("pull_cursor")?;
         let filter = cursor.map(|at| {
@@ -329,8 +336,8 @@ impl Engine {
             .iter()
             .filter_map(|p| p.last_edited.parse::<DateTime<Utc>>().ok())
             .max();
-        if let Some(at) = newest.max(cursor) {
-            self.store.set_meta("pull_cursor", &at)?;
+        if newest > cursor {
+            self.store.set_meta("pull_cursor", &newest)?;
         }
         Ok(())
     }
@@ -341,8 +348,9 @@ impl Engine {
         let mut cursor: Option<String> = None;
         loop {
             let batch = self.api.tasks(schema, filter.clone(), cursor.as_deref()).await?;
-            self.store.apply_query(&batch.pages, self.timing.grace)?;
-            self.changed();
+            if self.store.apply_query(&batch.pages, self.timing.grace)? {
+                self.changed();
+            }
             all.extend(batch.pages);
             if batch.next.is_none() {
                 return Ok(all);

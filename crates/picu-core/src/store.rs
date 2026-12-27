@@ -194,7 +194,9 @@ impl Store {
         for sql in pending {
             tx.execute_batch(sql)?;
         }
-        tx.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
+        if !pending.is_empty() {
+            tx.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
+        }
         tx.commit()?;
         Ok(Store { conn })
     }
@@ -329,9 +331,19 @@ impl Store {
 
     pub fn view(&self, view: &View, today: NaiveDate) -> Result<Vec<Task>> {
         let schema = self.schema()?;
-        let projects = self.projects()?;
-        let mut tasks = self.visible(&schema)?;
+        self.select(self.visible(&schema)?, &schema, view, today)
+    }
+
+    /// The part of `tasks`, all visible ones, that belongs to a view, in its order.
+    pub(crate) fn select(
+        &self,
+        mut tasks: Vec<Task>,
+        schema: &Schema,
+        view: &View,
+        today: NaiveDate,
+    ) -> Result<Vec<Task>> {
         if let View::Search(query) = view {
+            let projects = self.projects()?;
             let needle = query.trim().to_lowercase();
             let hit = |s: &str| s.to_lowercase().contains(&needle);
             let named: Vec<&str> = projects.iter().filter(|p| hit(&p.name)).map(|p| p.id.as_str()).collect();
@@ -487,10 +499,11 @@ impl Store {
         )?)
     }
 
-    pub(crate) fn patch(&self, seq: i64) -> Result<Patch> {
-        let json: String =
-            self.conn.query_row("SELECT patch FROM outbox WHERE seq = ?1", [seq], |r| r.get(0))?;
-        Ok(serde_json::from_str(&json)?)
+    /// `None` if the user withdrew the entry in the meantime.
+    pub(crate) fn patch(&self, seq: i64) -> Result<Option<Patch>> {
+        let json: Option<String> =
+            self.conn.query_row("SELECT patch FROM outbox WHERE seq = ?1", [seq], |r| r.get(0)).optional()?;
+        Ok(json.map(|j| serde_json::from_str(&j)).transpose()?)
     }
 
     /// Freezes the entry before its request leaves, so a crash cannot hide that it was sent.
@@ -532,14 +545,29 @@ impl Store {
     }
 
     /// Notion definitely did not apply the request: make the entry editable again and
-    /// fold in whatever was queued behind it.
+    /// fold in whatever was queued behind it. If that is the trash, there is nothing left to send
+    /// here, and without a page not even a task.
     pub(crate) fn unsend(&mut self, seq: i64) -> Result<()> {
         self.write(|tx| {
-            let (task_id, json): (String, String) = tx.query_row(
-                "UPDATE outbox SET sent_at = NULL, misses = 0 WHERE seq = ?1 RETURNING task_id, patch",
-                [seq],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            let entry: Option<(String, String, String, bool)> = tx
+                .query_row(
+                    "UPDATE outbox SET sent_at = NULL, misses = 0 WHERE seq = ?1
+                     RETURNING task_id, op, patch, EXISTS (
+                         SELECT 1 FROM outbox t WHERE t.task_id = outbox.task_id AND t.op = 'trash')",
+                    [seq],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?;
+            let Some((task_id, op, json, discarded)) = entry else { return Ok(()) };
+            if discarded {
+                let sql = if op == "create" {
+                    "DELETE FROM tasks WHERE id = (SELECT task_id FROM outbox WHERE seq = ?1)"
+                } else {
+                    "DELETE FROM outbox WHERE seq = ?1"
+                };
+                tx.execute(sql, [seq])?;
+                return Ok(());
+            }
             let later: Option<(i64, String)> = tx
                 .query_row(
                     "SELECT seq, patch FROM outbox WHERE task_id = ?1 AND seq > ?2 AND op = 'update'",
@@ -603,39 +631,61 @@ impl Store {
     }
 
     /// Applies one batch of query results. Rows that may predate our own last write are
-    /// skipped; the overlap of the next pull brings them back.
-    pub(crate) fn apply_query(&mut self, pages: &[RemotePage], grace: Duration) -> Result<()> {
+    /// skipped; the overlap of the next pull brings them back. Returns whether there was anything new:
+    /// that overlap repeats rows all the time, and each needless write costs a flush to disk.
+    pub(crate) fn apply_query(&mut self, pages: &[RemotePage], grace: Duration) -> Result<bool> {
         self.write(|tx| {
+            let mut changed = false;
             for page in pages {
-                let known: Option<(String, Option<String>, i64)> = tx
+                let known: Option<(String, Option<String>, i64, bool)> = tx
                     .prepare_cached(
-                        "SELECT id, edited_at, pushed_at FROM tasks
-                         WHERE page_id = ?1 OR (page_id IS NULL AND client_id = ?2)",
+                        "SELECT id, edited_at, pushed_at,
+                                hidden IS NULL AND (page_id, url, base, edited_at) IS (?1, ?3, ?4, ?5)
+                         FROM tasks WHERE page_id = ?1 OR (page_id IS NULL AND client_id = ?2)",
                     )?
-                    .query_row(params![page.id, page.client_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+                    .query_row(
+                        params![
+                            page.id,
+                            page.client_id,
+                            page.url,
+                            serde_json::to_string(&page.fields)?,
+                            page.last_edited
+                        ],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    )
                     .optional()?;
-                let Some((id, edited_at, pushed_at)) = known else {
+                let Some((id, edited_at, pushed_at, same)) = known else {
                     insert_remote(tx, page)?;
+                    changed = true;
                     continue;
                 };
                 let stale = edited_at.is_some_and(|at| at > page.last_edited)
                     || now_ms() - pushed_at < grace.as_millis() as i64;
-                if !stale {
+                if !stale && !same {
                     absorb_into(tx, &id, page)?;
+                    changed = true;
                 }
             }
-            Ok(())
+            Ok(changed)
         })
     }
 
-    pub(crate) fn replace_projects(&mut self, projects: &[Project]) -> Result<()> {
+    /// Returns whether anything differs from what was there.
+    pub(crate) fn replace_projects(&mut self, projects: &[Project]) -> Result<bool> {
+        let by_id = |mut projects: Vec<Project>| {
+            projects.sort_by(|a, b| a.id.cmp(&b.id));
+            projects
+        };
+        if by_id(self.projects()?) == by_id(projects.to_vec()) {
+            return Ok(false);
+        }
         self.write(|tx| {
             tx.execute("DELETE FROM projects", [])?;
             let mut insert = tx.prepare("INSERT INTO projects (id, json) VALUES (?1, ?2)")?;
             for p in projects {
                 insert.execute(params![p.id, serde_json::to_string(p)?])?;
             }
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -668,7 +718,7 @@ impl Store {
 const SELECT_TASK: &str = "SELECT id, page_id, client_id, url, fields, completed_at, created_at FROM tasks";
 
 /// Search is matched separately because it needs project names.
-fn shows(view: &View, task: &Task, today: NaiveDate) -> bool {
+pub(crate) fn shows(view: &View, task: &Task, today: NaiveDate) -> bool {
     let f = &task.fields;
     let due = f.due.as_ref().and_then(|d| d.local()).map(|(date, _)| date);
     let active = !task.complete;

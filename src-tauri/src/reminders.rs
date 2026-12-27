@@ -97,7 +97,9 @@ pub fn schedule(mut reminders: Vec<Reminder>) {
     if !gone.is_empty() {
         center.removePendingNotificationRequestsWithIdentifiers(&NSArray::from_retained_slice(&gone));
     }
-    let new: Vec<_> = reminders.iter().filter(|r| !old.contains(r)).cloned().collect();
+    // Equal instants in another time zone are not the same: macOS was given the time on the clock.
+    let same = |a: &Reminder, b: &Reminder| a == b && a.at.offset() == b.at.offset();
+    let new: Vec<_> = reminders.iter().filter(|r| !old.iter().any(|o| same(o, r))).cloned().collect();
     *scheduled = Some(reminders);
     drop(scheduled);
     if new.is_empty() {

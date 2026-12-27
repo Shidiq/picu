@@ -160,9 +160,13 @@
     const due = (task: Task) => `${task.date} ${task.time ?? ''}`
     return arranged.filter((r) => r.date).sort((a, b) => due(a).localeCompare(due(b)))
   })
-  /** The first `limit` rows, still in their sections. */
+  const index = $derived(rows.findIndex((r) => r.id === currentId))
+  const current = $derived(rows[index])
+  /** Keys act on the current row, so it is always on screen, also when another order puts it further down. */
+  const drawn = $derived(Math.max(limit, index + 1))
+  /** The first rows, still in their sections. */
   const shown = $derived.by(() => {
-    let left = limit
+    let left = drawn
     return sections.map((section) => {
       const closed = folded.includes(section.name)
       const rows = closed ? [] : section.rows.slice(0, Math.max(left, 0))
@@ -170,8 +174,6 @@
       return { ...section, closed, rows, count: section.rows.length }
     })
   })
-  const index = $derived(rows.findIndex((r) => r.id === currentId))
-  const current = $derived(rows[index])
 
   const summary = $derived.by(() => {
     if (overview) return `${overview.length} ${view.kind === 'areas' ? 'area' : 'proyek'} aktif`
@@ -199,11 +201,17 @@
   // ---- data ------------------------------------------------------------------------
 
   let latest = 0
+  /** Whether the next answer may scroll to the current row. Only what the user did here may. */
+  let reveal = true
   /** What is being opened. `view` and `layout` follow together with their rows, never before them. */
   let target: { view: Page; layout: Layout } = { view: { kind: 'today' }, layout: 'list' }
 
+  /** The store changed behind the page. The list stays where the user scrolled it. */
+  const refresh = () => load(false)
+
   /** Reloads the list and sidebar. A slower, older answer never replaces a newer one. */
-  async function load() {
+  async function load(byUser = true) {
+    reveal ||= byUser
     const request = ++latest
     const next = target
     const dated = next.layout === 'calendar' && (next.view.kind === 'today' || next.view.kind === 'upcoming')
@@ -230,8 +238,9 @@
       keepCurrent(position)
       await tick()
       if (!dialog && (document.activeElement === document.body || list?.contains(document.activeElement))) {
-        focusRow()
+        focusRow(reveal)
       }
+      if (request === latest) reveal = false
     } catch (error) {
       if (side) say(String(error), { error: true })
       else broken = String(error)
@@ -270,10 +279,10 @@
 
   // ---- navigation ------------------------------------------------------------------
 
-  function focusRow() {
+  function focusRow(scroll = true) {
     const row = list?.querySelector<HTMLElement>('li.current')
     row?.focus({ preventScroll: true })
-    row?.scrollIntoView({ block: 'nearest' })
+    if (scroll) row?.scrollIntoView({ block: 'nearest' })
   }
 
   async function select(id: string | undefined) {
@@ -419,7 +428,7 @@
 
   function stopAdding() {
     adding = false
-    tick().then(focusRow)
+    tick().then(() => focusRow())
   }
 
   function added({ title, place }: Added) {
@@ -677,7 +686,7 @@
     (next) => (status = next),
     (next) => (mirror = next),
     (next) => (agenda = next),
-    load,
+    refresh,
     undoFocused,
     showDialog,
   )
@@ -687,7 +696,7 @@
   shortcut().catch((error) => say(String(error), { error: true }))
 </script>
 
-<svelte:window {onkeydown} onfocus={load} ondragover={refuseFiles} ondrop={refuseFiles} />
+<svelte:window {onkeydown} onfocus={refresh} ondragover={refuseFiles} ondrop={refuseFiles} />
 
 {#snippet row(task: Task, card = false)}
   <Row
@@ -767,7 +776,7 @@
         <div class="empty">
           <h2>Daftar tugas tidak bisa dibuka</h2>
           <p>{broken}</p>
-          <button class="button" onclick={load}>Coba lagi</button>
+          <button class="button" onclick={() => load()}>Coba lagi</button>
         </div>
       {:else if !side}
         <div class="empty"><p>Memuat tugas…</p></div>
@@ -812,7 +821,7 @@
             {#each section.rows as task (task.id)}{@render row(task)}{/each}
           </ul>
         {/each}
-        {#if rows.length > limit}
+        {#if rows.length > drawn}
           {#key limit}<div {@attach more}></div>{/key}
         {:else if !all.length}
           <div class="empty">
@@ -848,7 +857,7 @@
   <Picker title="Perintah" placeholder="Ketik perintah, proyek, atau area" options={commands()} onclose={closeDialog} />
 {:else if dialog?.kind === 'date'}
   <Picker
-    title={dialog.tasks.length > 1 ? `Jadwalkan ulang ${dialog.tasks.length} task` : 'Jadwalkan ulang'}
+    title={dialog.tasks.length > 1 ? `Jadwalkan ulang ${dialog.tasks.length} tugas` : 'Jadwalkan ulang'}
     placeholder="Pilih, atau ketik jumat jam 14, 25 des, 3 hari lagi"
     options={dateOptions(dialog.tasks)}
     typed={typedDate(dialog.tasks)}
@@ -865,7 +874,7 @@
     subtasks={side?.subtasks ?? false}
     tags={side?.tags ?? []}
     onsave={(command) => run(command, 'Perubahan disimpan')}
-    onchange={load}
+    onchange={refresh}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'details'}

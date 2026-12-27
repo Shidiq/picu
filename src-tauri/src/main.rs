@@ -229,10 +229,16 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
     runtime.block_on(async {
         let handle = app.clone();
         tokio::spawn(async move {
-            let mut today = Local::now().date_naive();
+            // Traveling to another time zone moves every local time, like a new day moves every date.
+            let clock = || {
+                let now = Local::now();
+                (now.date_naive(), *now.offset())
+            };
+            let mut last = clock();
             loop {
                 tokio::time::sleep(Duration::from_secs(60)).await;
-                if std::mem::replace(&mut today, Local::now().date_naive()) != today {
+                let now = clock();
+                if std::mem::replace(&mut last, now) != now {
                     changed(&handle);
                 }
             }

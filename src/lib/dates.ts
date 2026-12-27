@@ -12,8 +12,16 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((parse(to) - parse(from)) / DAY)
 }
 
-const format = (date: string, options: Intl.DateTimeFormatOptions) =>
-  new Intl.DateTimeFormat('id-ID', { ...options, timeZone: 'UTC' }).format(parse(date))
+/** Making a formatter is slow, and a list needs one for every row. */
+const formatter = (options: Intl.DateTimeFormatOptions) => {
+  const { format } = new Intl.DateTimeFormat('id-ID', { ...options, timeZone: 'UTC' })
+  return (date: string) => format(parse(date))
+}
+const weekday = formatter({ weekday: 'long' })
+const short = formatter({ day: 'numeric', month: 'short' })
+const shortYear = formatter({ day: 'numeric', month: 'short', year: 'numeric' })
+const long = formatter({ weekday: 'long', day: 'numeric', month: 'long' })
+const monthYear = formatter({ month: 'long', year: 'numeric' })
 
 /** "Hari ini", "Besok", "Jumat", "25 Des", "3 Jan 2028" */
 export function label(date: string, today: string): string {
@@ -21,24 +29,22 @@ export function label(date: string, today: string): string {
   if (days === 0) return 'Hari ini'
   if (days === 1) return 'Besok'
   if (days === -1) return 'Kemarin'
-  if (days > 1 && days < 7) return format(date, { weekday: 'long' })
-  const year = date.slice(0, 4) === today.slice(0, 4) ? undefined : ('numeric' as const)
-  return format(date, { day: 'numeric', month: 'short', year })
+  if (days > 1 && days < 7) return weekday(date)
+  return date.slice(0, 4) === today.slice(0, 4) ? short(date) : shortYear(date)
 }
 
 /** "Jumat, 25 Desember" */
 export function longLabel(date: string): string {
-  return format(date, { weekday: 'long', day: 'numeric', month: 'long' })
+  return long(date)
 }
 
 export function nextMonday(today: string): string {
-  const weekday = new Date(parse(today)).getUTCDay()
-  return addDays(today, ((8 - weekday) % 7) || 7)
+  return addDays(today, ((8 - new Date(parse(today)).getUTCDay()) % 7) || 7)
 }
 
 /** "Desember 2026" for `2026-12`. */
 export function monthLabel(month: string): string {
-  return format(`${month}-01`, { month: 'long', year: 'numeric' })
+  return monthYear(`${month}-01`)
 }
 
 export function addMonths(month: string, months: number): string {

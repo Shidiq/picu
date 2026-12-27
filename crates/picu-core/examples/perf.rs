@@ -62,6 +62,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap();
         app.agenda().unwrap();
     });
+    // What the window asks for after every change, with a subtask for every tenth task.
+    let mut store = Store::open(&path)?;
+    let parents: Vec<String> = store.view(&View::All, today)?.into_iter().take(200).map(|t| t.id).collect();
+    for parent in parents {
+        let mut fields = Fields::new("Langkah");
+        fields.parent = Some(parent);
+        store.create(fields)?;
+    }
+    report("list with subtasks", 100, || drop(app.run(Command::View { view: View::All }).unwrap()));
+    report("sidebar", 100, || drop(app.run(Command::Sidebar).unwrap()));
+    report("menu bar and reminders", 100, || drop(app.agenda().unwrap()));
     std::fs::remove_dir_all(dir)?;
     Ok(())
 }

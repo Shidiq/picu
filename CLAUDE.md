@@ -60,6 +60,9 @@ Invariants to keep:
   verified (`Client ID` search or page read) before anything is repeated.
 - `Timing::settle` must stay well above the request timeout.
 - One engine per database (file lock), one request at a time.
+- `Engine::changes` moves only when a pull brought something new. Every bump reloads the page, the menu bar and the calendar,
+  and every needless write is a flush to disk, so an idle pull must do neither.
+- The user may withdraw an outbox entry while a request is on its way: after an `await`, a missing entry is no error.
 - A task is hidden only after a direct read of its page confirms it is gone.
 - In the UI, `view` changes together with its rows, never before them, and dialogs close synchronously:
   a key pressed right after Enter must not be lost.
@@ -71,6 +74,7 @@ Invariants to keep:
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
 - `rows` in `App` is what is on screen, in that order: filtered, sorted, without closed sections. Keys act on
   nothing else, so whatever hides a task must also move `currentId` (`keepCurrent`, `turn`).
+- In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a
   target, because the core turns a dated one into `Backlog`. Selesai goes through `complete`, like the checkbox.
 - `dragDropEnabled` stays false for the main window: Tauri's own handler swallows every drag inside the page. That is why

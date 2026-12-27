@@ -72,7 +72,7 @@
           <li>
             <div><strong>{problem.title}</strong><br />{problem.reason}</div>
             <button class="button" onclick={() => drop(problem)}>
-              {#if !problem.is_new}Buang perubahan{:else if confirming === problem.task_id}Yakin hapus?{:else}Hapus task{/if}
+              {#if !problem.is_new}Buang perubahan{:else if confirming === problem.task_id}Yakin hapus?{:else}Hapus tugas{/if}
             </button>
           </li>
         {/each}

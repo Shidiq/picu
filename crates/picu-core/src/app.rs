@@ -10,7 +10,7 @@ use crate::model::{Due, Fields, Patch, Task};
 use crate::notion::PARENT;
 use crate::parser::{self, Parsed};
 use crate::recurrence::Rule;
-use crate::store::{Store, StoreError, View};
+use crate::store::{Store, StoreError, View, shows};
 use crate::sync::Signal;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -211,35 +211,38 @@ impl App {
                 }));
             }
             Command::View { view } => {
-                let tasks = self.store.view(&view, today)?;
+                let schema = self.store.schema()?;
+                let all = self.store.visible(&schema)?;
+                let mut steps: HashMap<String, (usize, usize)> = HashMap::new();
+                for step in &all {
+                    let Some(parent) = &step.fields.parent else { continue };
+                    let count = steps.entry(parent.clone()).or_default();
+                    count.0 += usize::from(step.complete);
+                    count.1 += 1;
+                }
+                // A subtask made before its parent reached Notion still knows it by its local ID.
+                let mut titles: HashMap<String, String> = HashMap::new();
+                for task in &all {
+                    for id in [Some(&task.id), task.page_id.as_ref()].into_iter().flatten() {
+                        if steps.contains_key(id) {
+                            titles.insert(id.clone(), task.fields.title.clone());
+                        }
+                    }
+                }
+                let tasks = self.store.select(all, &schema, &view, today)?;
                 let tasks = match view {
                     View::Inbox | View::Waiting | View::All | View::Project(_) => nest(tasks),
                     // Ordered by date or by match, which a parent would break up.
                     _ => tasks.into_iter().map(|task| (task, false)).collect(),
                 };
-                let mut steps: HashMap<String, (usize, usize)> = HashMap::new();
-                for step in self.store.subtasks()? {
-                    let count = steps.entry(step.fields.parent.unwrap_or_default()).or_default();
-                    count.0 += usize::from(step.complete);
-                    count.1 += 1;
-                }
                 let mut rows = Vec::new();
                 for (task, nested) in tasks {
-                    let parent = match &task.fields.parent {
-                        Some(parent) => self.store.parent(parent)?,
-                        None => None,
-                    };
-                    // A subtask made before its parent reached Notion still knows it by its local ID.
+                    let parent_title = task.fields.parent.as_ref().and_then(|id| titles.get(id)).cloned();
                     let mut ids = vec![&task.id];
                     ids.extend(task.page_id.as_ref().filter(|page| **page != task.id));
                     let counts = ids.into_iter().filter_map(|id| steps.get(id));
                     let steps = counts.fold((0, 0), |sum, n| (sum.0 + n.0, sum.1 + n.1));
-                    rows.push(Row {
-                        nested,
-                        parent_title: parent.map(|p| p.fields.title),
-                        steps,
-                        ..row(task)
-                    });
+                    rows.push(Row { nested, parent_title, steps, ..row(task) });
                 }
                 return Ok(json!(rows));
             }
@@ -420,10 +423,12 @@ impl App {
 
     pub fn agenda(&self) -> Result<Agenda, StoreError> {
         let now = Local::now();
-        let mut reminders: Vec<Reminder> = self.store.active()?.into_iter().filter_map(reminder).collect();
+        let active = self.store.active()?;
+        let today = active.iter().filter(|task| shows(&View::Today, task, now.date_naive())).count() as u32;
+        let mut reminders: Vec<Reminder> = active.into_iter().filter_map(reminder).collect();
         reminders.retain(|r| r.at > now);
         reminders.sort_by_key(|r| r.at);
-        Ok(Agenda { today: self.store.counts(now.date_naive())?.today, reminders })
+        Ok(Agenda { today, reminders })
     }
 
     fn context(&self) -> Result<parser::Context, StoreError> {

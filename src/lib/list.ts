@@ -33,6 +33,8 @@ export function matches(task: Task, { priority, due, place }: Filter, today: str
   )
 }
 
+const byTitle = new Intl.Collator('id', { numeric: true })
+
 /** Filters and sorts. Subtasks move with their parent, and stand on their own once it is filtered out. */
 export function arrange(rows: Task[], filter: Filter, sort: Sort, priorities: string[], today: string): Task[] {
   const families: Task[][] = []
@@ -49,7 +51,7 @@ export function arrange(rows: Task[], filter: Filter, sort: Sort, priorities: st
     return at < 0 ? priorities.length : at
   }
   if (sort === 'priority') families.sort(([a], [b]) => rank(a!) - rank(b!))
-  if (sort === 'title') families.sort(([a], [b]) => a!.title.localeCompare(b!.title, 'id', { numeric: true }))
+  if (sort === 'title') families.sort(([a], [b]) => byTitle.compare(a!.title, b!.title))
   return families.flat()
 }
 

@@ -211,11 +211,12 @@ fn match_at(
 ) -> Option<(usize, Value)> {
     let word = &words[i];
     if word.text.starts_with('#') {
-        return project(input, words, i, context);
+        let names = || context.projects.iter().map(|(id, name)| (id, name.as_str()));
+        return named(input, words, i, names).map(|(count, id)| (count, Value::Project(id.clone())));
     }
-    if let Some(query) = word.text.strip_prefix('@') {
-        let tag = best(query, context.tags.iter().map(|t| (t, t.as_str())))?;
-        return Some((1, Value::Tag(tag.clone())));
+    if word.text.starts_with('@') {
+        let (count, tag) = named(input, words, i, || context.tags.iter().map(|tag| (tag, tag.as_str())))?;
+        return Some((count, Value::Tag(tag.clone())));
     }
     if let Some(rank) = ["p1", "p2", "p3"].iter().position(|p| *p == word.text) {
         let name = ["Tinggi", "Sedang", "Rendah"][rank];
@@ -231,23 +232,25 @@ fn match_at(
 
 // ---- projects and tags ---------------------------------------------------------------
 
-/// A full name after `#`, spaces included, or a fuzzy match on a single word.
-fn project(input: &str, words: &[Word], i: usize, context: &Context) -> Option<(usize, Value)> {
+/// A full name after `#` or `@`, spaces included, or a fuzzy match on a single word.
+/// Returns how many words it took.
+fn named<'a, T, I>(input: &str, words: &[Word], i: usize, names: impl Fn() -> I) -> Option<(usize, T)>
+where
+    I: Iterator<Item = (T, &'a str)>,
+{
     let rest = input[words[i].range.start + 1..].to_lowercase();
-    let full = context
-        .projects
-        .iter()
-        .filter(|(_, name)| !name.is_empty())
+    let full = names()
+        .filter(|(_, name)| !name.trim().is_empty())
         .filter(|(_, name)| {
+            // Only punctuation may be glued to the name, or that text would be lost.
             let after = rest.strip_prefix(&name.to_lowercase());
-            after.is_some_and(|r| !r.starts_with(char::is_alphanumeric))
+            after.is_some_and(|r| !r.chars().take_while(|c| !c.is_whitespace()).any(char::is_alphanumeric))
         })
         .max_by_key(|(_, name)| name.len());
-    if let Some((id, name)) = full {
-        return Some((name.split_whitespace().count(), Value::Project(id.clone())));
+    match full {
+        Some((item, name)) => Some((name.split_whitespace().count(), item)),
+        None => best(&words[i].text[1..], names()).map(|item| (1, item)),
     }
-    let id = best(&words[i].text[1..], context.projects.iter().map(|(id, name)| (id, name.as_str())))?;
-    Some((1, Value::Project(id.clone())))
 }
 
 fn best<'a, T>(query: &str, names: impl Iterator<Item = (T, &'a str)>) -> Option<T> {
@@ -590,7 +593,9 @@ mod tests {
             ]
             .map(project)
             .to_vec(),
-            tags: ["meeting", "reporting", "bkd/penunjang", "revision"].map(String::from).to_vec(),
+            tags: ["meeting", "reporting", "bkd/penunjang", "revision", "tugas akhir"]
+                .map(String::from)
+                .to_vec(),
             priorities: ["Tinggi", "Sedang", "Rendah"].map(String::from).to_vec(),
         }
     }
@@ -705,6 +710,11 @@ mod tests {
                 ("a @meeting @rev", "a | @meeting @revision"),
                 ("a @bkd", "a | @bkd/penunjang"),
                 ("a @asing", "a @asing"),
+                ("a @tugas akhir besok", "a | 2026-12-23 | @tugas akhir"),
+                ("a @Tugas Akhir, @meeting", "a | @tugas akhir @meeting"),
+                // Nothing glued to a name may get lost.
+                ("a #sensor-2", "a #sensor-2"),
+                ("a #Sensor Suhu Fiktif: b", "a b | #Sensor Suhu Fiktif"),
                 ("a p2", "a | !Sedang"),
                 ("a P3", "a | !Rendah"),
                 // Repetition; the first date may be today
@@ -795,6 +805,14 @@ mod tests {
         );
         check("2027-01-31 09:00", &[("a bulan depan", "a | 2027-02-28"), ("a tgl 31", "a | 2027-01-31")]);
         check("2026-12-27 09:00", &[("a minggu", "a | 2027-01-03"), ("a senin depan", "a | 2026-12-28")]);
+    }
+
+    #[test]
+    fn a_project_without_a_visible_name_is_ignored() {
+        let now = NaiveDateTime::parse_from_str("2026-12-22 10:00", "%Y-%m-%d %H:%M").unwrap();
+        let context = Context { projects: vec![("id".into(), " ".into())], ..Context::default() };
+        assert_eq!(show(&parse("#  a", &[], now, &context)), "# a");
+        assert_eq!(show(&parse("a #  b", &[], now, &context)), "a # b");
     }
 
     #[test]

@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "picu"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "block2",
  "chrono",
@@ -2586,7 +2586,7 @@ dependencies = [
 
 [[package]]
 name = "picu-cli"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "picu-core",
@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "picu-core"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "chrono",
  "reqwest",
