@@ -136,7 +136,7 @@
     </div>
     <textarea
       rows="1"
-      aria-label="Task baru"
+      aria-label="Tugas baru"
       aria-describedby="facts"
       placeholder="Kirim nilai besok jam 14 #proyek p1"
       autocomplete="off"

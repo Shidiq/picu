@@ -57,6 +57,6 @@
 
   .error {
     margin-top: 8px;
-    color: var(--high);
+    color: var(--danger);
   }
 </style>

@@ -27,7 +27,7 @@ pub struct Keys(Mutex<Result<Shortcut, String>>);
 pub fn setup(app: &AppHandle, dir: &Path) -> tauri::Result<()> {
     let panel = PanelBuilder::<_, panel::QuickPanel>::new(app, "quick")
         .url(WebviewUrl::App("index.html#quick".into()))
-        .title("Tambah task")
+        .title("Tambah tugas")
         .size(LogicalSize::new(WIDTH, 80.0).into())
         .level(PanelLevel::ModalPanel)
         .style_mask(StyleMask::empty().nonactivating_panel())

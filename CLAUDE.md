@@ -49,6 +49,8 @@ The calendar is off by default too and has been on in production since 2026-12-2
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
+  `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row` and `Month` only show and report.
+  `lib/list.ts` filters and sorts what the core returned, and is pure.
 
 Invariants to keep:
 
@@ -66,6 +68,11 @@ Invariants to keep:
   The successor's ID derives from the finished task and the date. Reopening here takes back an untouched successor;
   reopening in Notion trashes nothing.
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
+- `rows` in `App` is what is on screen, in that order: filtered, sorted, without closed sections. Keys act on
+  nothing else, so whatever hides a task must also move `currentId` (`keepCurrent`, `turn`).
+- Colors have one meaning each (`app.css`): blue chosen or actionable, red late or failed, amber priority, green done.
+  Text on a tinted surface uses `--muted-tint`; `--muted` misses 4.5:1 there.
+- The UI says "tugas", "subtugas" and "deadline". "Task" stays only in names that belong to Notion.
 - `src/lib/Settings.svelte` and the command list call the same functions in `App`. A new setting goes into both.
 - `src/lib/Composer.svelte` is the only task input. Quick Add (`#quick`) and the main window share it.
 - A subtask is a normal task whose `parent` field (Notion: the relation `Parent task`; in production

@@ -124,7 +124,7 @@
   }
 </script>
 
-<dialog bind:this={dialog} tabindex="-1" {onclose} {onkeydown} aria-label="Edit task">
+<dialog bind:this={dialog} tabindex="-1" {onclose} {onkeydown} aria-label="Edit tugas">
   <form bind:this={form} onsubmit={save}>
     <input class="title" type="text" aria-label="Judul" placeholder="Judul" bind:value={title} required autocomplete="off" />
     <textarea class="note" rows="2" aria-label="Catatan" placeholder="Catatan" bind:value={note}></textarea>
@@ -137,8 +137,8 @@
     <!-- Subtasks go one level deep. -->
     {#if subtasks && !count}
       <Finder
-        label="Task induk"
-        placeholder="Cari task"
+        label="Tugas induk"
+        placeholder="Cari tugas"
         bind:value={parent}
         find={(query) => call<Choice[]>({ cmd: 'find_parent', id: original.id, query })}
         onpick={(choice) => (project = inProjects(choice.projects))}
@@ -161,11 +161,11 @@
       </select>
     </label>
     <div class="row" role="group" aria-labelledby="due-label">
-      <span id="due-label">Tenggat</span>
+      <span id="due-label">Deadline</span>
       <div class="due">
         <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
         <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
-        <button type="button" class="button" aria-label="Hapus tenggat" onclick={clearDue}>Hapus</button>
+        <button type="button" class="button" aria-label="Hapus deadline" onclick={clearDue}>Hapus</button>
       </div>
     </div>
     <label class="row">
@@ -252,7 +252,7 @@
   .error {
     grid-column: 2;
     margin-top: 4px;
-    color: var(--high);
+    color: var(--danger);
     font-size: 12px;
     line-height: 16px;
   }

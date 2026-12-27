@@ -35,3 +35,21 @@ export function nextMonday(today: string): string {
   const weekday = new Date(parse(today)).getUTCDay()
   return addDays(today, ((8 - weekday) % 7) || 7)
 }
+
+/** "Desember 2026" for `2026-12`. */
+export function monthLabel(month: string): string {
+  return format(`${month}-01`, { month: 'long', year: 'numeric' })
+}
+
+export function addMonths(month: string, months: number): string {
+  const [year, index] = month.split('-').map(Number) as [number, number]
+  return new Date(Date.UTC(year, index - 1 + months)).toISOString().slice(0, 7)
+}
+
+/** Every day of the weeks that touch the month, Monday first. */
+export function monthDays(month: string): string[] {
+  const first = `${month}-01`
+  const start = addDays(first, -((new Date(parse(first)).getUTCDay() + 6) % 7))
+  const weeks = Math.ceil(daysBetween(start, `${addMonths(month, 1)}-01`) / 7)
+  return Array.from({ length: weeks * 7 }, (_, i) => addDays(start, i))
+}

@@ -47,7 +47,7 @@
 
   p {
     margin: 4px 9px 0;
-    color: var(--high);
+    color: var(--danger);
     font-size: 12px;
   }
 </style>

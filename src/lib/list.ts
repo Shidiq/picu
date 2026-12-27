@@ -1,0 +1,53 @@
+// What the open list shows of its rows: filters and order. The core decides which tasks belong to a list.
+import type { Task } from './backend.ts'
+import { daysBetween } from './dates.ts'
+
+export type Due = '' | 'overdue' | 'today' | 'week' | 'later' | 'none'
+export type Sort = 'default' | 'priority' | 'title'
+
+/** Empty strings do not filter. */
+export interface Filter {
+  /** The name of a priority, or `none`. */
+  priority: string
+  due: Due
+  /** A project ID, or a tag after `@`. */
+  place: string
+}
+
+export const NO_FILTER: Filter = { priority: '', due: '', place: '' }
+
+export function dueKind(date: string | null, today: string): Due {
+  if (!date) return 'none'
+  const days = daysBetween(today, date)
+  if (days < 0) return 'overdue'
+  if (days === 0) return 'today'
+  return days <= 7 ? 'week' : 'later'
+}
+
+export function matches(task: Task, { priority, due, place }: Filter, today: string): boolean {
+  return (
+    (!priority || (task.priority ?? 'none') === priority) &&
+    (!due || dueKind(task.date, today) === due) &&
+    (!place || (place.startsWith('@') ? task.tags.includes(place.slice(1)) : task.projects.includes(place)))
+  )
+}
+
+/** Filters and sorts. Subtasks move with their parent, and stand on their own once it is filtered out. */
+export function arrange(rows: Task[], filter: Filter, sort: Sort, priorities: string[], today: string): Task[] {
+  const families: Task[][] = []
+  let hasParent = false
+  for (const task of rows) {
+    const kept = matches(task, filter, today)
+    if (!task.nested) hasParent = kept
+    if (!kept) continue
+    if (task.nested && hasParent) families.at(-1)!.push(task)
+    else families.push([task.nested ? { ...task, nested: false } : task])
+  }
+  const rank = ({ priority }: Task) => {
+    const at = priority ? priorities.indexOf(priority) : -1
+    return at < 0 ? priorities.length : at
+  }
+  if (sort === 'priority') families.sort(([a], [b]) => rank(a!) - rank(b!))
+  if (sort === 'title') families.sort(([a], [b]) => a!.title.localeCompare(b!.title, 'id', { numeric: true }))
+  return families.flat()
+}

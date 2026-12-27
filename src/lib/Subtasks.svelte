@@ -57,7 +57,7 @@
 </script>
 
 <div class="row" role="group" aria-labelledby="steps-label">
-  <span id="steps-label">Sub task</span>
+  <span id="steps-label">Subtugas</span>
   <div>
     {#if steps.length}
       <ul>
@@ -77,10 +77,10 @@
     {/if}
     <input
       type="text"
-      aria-label="Tambah sub task"
+      aria-label="Tambah subtugas"
       aria-invalid={!!error}
       aria-describedby="subtask-error"
-      placeholder="Tulis sub task, lalu Enter"
+      placeholder="Tulis subtugas, lalu Enter"
       autocomplete="off"
       bind:this={field}
       bind:value={text}
@@ -139,7 +139,7 @@
 
   p {
     margin: 4px 0 0;
-    color: var(--high);
+    color: var(--danger);
     font-size: 12px;
   }
 </style>

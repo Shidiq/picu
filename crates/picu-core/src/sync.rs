@@ -174,7 +174,7 @@ impl Engine {
     async fn push_create(&mut self, entry: &Entry) -> Result<()> {
         let schema = self.cached_schema().await?;
         if !schema.has("Client ID") {
-            let message = "Property \"Client ID\" belum ada di Notion, task baru belum bisa dikirim";
+            let message = "Property \"Client ID\" belum ada di Notion, tugas baru belum bisa dikirim";
             return Err(ApiError::Fatal(message.into()).into());
         }
         if let Some(sent_at) = entry.sent_at {

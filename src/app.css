@@ -1,37 +1,37 @@
 :root {
   color-scheme: light dark;
-  /* White paper on a cool grey desk. Blue marks what can be acted on, red and amber priority and overdue. */
-  --bg: light-dark(#ffffff, #1f2023);
-  --side: light-dark(#f4f5f7, #27282c);
-  --hover: light-dark(#eceef1, #303237);
+  /* White paper on a cool grey desk. Blue marks what is chosen or can be acted on, red what is late or failed,
+     amber priority, green what is done. Nothing else has a color. */
+  --bg: light-dark(#ffffff, #1e1f22);
+  --side: light-dark(#f5f6f8, #26272b);
+  --hover: light-dark(#eef0f3, #2f3136);
+  /* Pressed, and the current row while the focus is elsewhere. */
+  --press: light-dark(#e6e8ec, #383a40);
   /* The open list in the sidebar. */
-  --open: light-dark(#dfe2e7, #3b3e45);
-  /* Text fields. */
-  --fill: light-dark(#f1f3f5, #35373d);
-  --line: light-dark(#e2e5e9, #3b3d43);
-  --text: light-dark(#24272b, #e9eaed);
-  --muted: light-dark(#5d636c, #a8adb6);
-  --accent: light-dark(#1a5ec4, #7fb0fb);
-  --on-accent: light-dark(#ffffff, #10203a);
-  --high: light-dark(#c3283c, #ff8a93);
-  --medium: light-dark(#a35a00, #e5a53f);
-  --token: light-dark(#d3e4fd, #29456f);
-  --low: light-dark(#3a6fb5, #86b0e8);
+  --open: light-dark(#e0e9fc, #2e3b55);
+  /* Text fields and quiet chips. */
+  --fill: light-dark(#f3f4f6, #313339);
+  --line: light-dark(#e5e7eb, #393b41);
+  --text: light-dark(#202124, #e8e9ec);
+  --muted: light-dark(#6b7280, #a3a8b2);
+  /* The same on grey and tinted surfaces, where the lighter one would miss 4.5:1. */
+  --muted-tint: light-dark(#5f6673, #a9aeb8);
+  --accent: light-dark(#2563eb, #7aa7ff);
+  --on-accent: light-dark(#ffffff, #0f1d38);
+  --danger: light-dark(#b42318, #ff9c92);
+  --danger-soft: light-dark(#fdf0ee, #452b2c);
+  --priority: light-dark(#b97309, #e0a84a);
+  --done: light-dark(#26915a, #5cc08b);
+  --token: light-dark(#d9e5fd, #2c4470);
   /* The row the keyboard acts on. */
-  --select: light-dark(#dbe8fc, #2b3b54);
-  /* The six lists. The only other colors, and only in their icons. */
-  --inbox: light-dark(#2f7de1, #5b9df2);
-  --today: light-dark(#eda600, #f5c02e);
-  --upcoming: light-dark(#e0405a, #f4687e);
-  --waiting: light-dark(#7a6bb8, #a698dc);
-  --all: light-dark(#21808f, #5bb8c6);
-  --completed: light-dark(#2f9e63, #58bd86);
+  --select: light-dark(#edf3fe, #28334a);
+  --select-line: light-dark(#c9daf9, #3d5180);
   /* Chrome that content scrolls under. Readable even where the blur is missing. */
-  --glass: light-dark(rgb(255 255 255 / 0.9), rgb(31 32 35 / 0.88));
-  --sheet: light-dark(#ffffff, #2a2c30);
+  --glass: light-dark(rgb(255 255 255 / 0.9), rgb(30 31 34 / 0.88));
+  --sheet: light-dark(#ffffff, #292b2f);
   --card: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.08);
   /* The list keeps at least 360px. */
-  --sidebar: min(var(--sidebar-chosen, 240px), 100vw - 360px);
+  --sidebar: min(var(--sidebar-chosen, 272px), 100vw - 360px);
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --shadow: 0 0 0 0.5px rgb(0 0 0 / 0.12), 0 4px 12px rgb(0 0 0 / 0.08), 0 20px 56px rgb(0 0 0 / 0.24);
   font: 14px/20px -apple-system, BlinkMacSystemFont, sans-serif;
@@ -86,6 +86,7 @@ select {
   background: var(--fill);
   border: 1px solid transparent;
   border-radius: 8px;
+  --muted: var(--muted-tint);
 }
 
 /* WebKit gives these their own heights and ignores the minimum. */
@@ -140,6 +141,26 @@ textarea {
   background: color-mix(in srgb, var(--accent) 90%, var(--text));
 }
 
+/* A button that is only an icon. Its label is in `aria-label` and `title`. */
+.icon-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--muted-tint);
+  border-radius: 7px;
+}
+
+.icon-button:hover {
+  color: var(--text);
+  background: var(--press);
+}
+
+.icon-button:active {
+  background: var(--line);
+}
+
 dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 120px);
@@ -184,6 +205,7 @@ kbd {
   :root {
     --line: light-dark(#80858e, #80858e);
     --muted: light-dark(#41464e, #ccd0d7);
+    --muted-tint: var(--muted);
     --glass: var(--bg);
     --shadow: 0 0 0 1px var(--text);
   }

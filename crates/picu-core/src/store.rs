@@ -85,15 +85,15 @@ pub enum StoreError {
     Sql(#[from] rusqlite::Error),
     #[error("Data lokal tidak terbaca: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("Judul task tidak boleh kosong")]
+    #[error("Judul tugas tidak boleh kosong")]
     EmptyTitle,
     #[error("Pengulangan tidak dikenali. Contoh: tiap senin, setiap 2 minggu, tiap tanggal 5")]
     UnknownRepetition,
-    #[error("Sub task hanya bisa satu tingkat")]
+    #[error("Subtugas hanya bisa satu tingkat")]
     TooDeep,
-    #[error("Task tidak ditemukan")]
+    #[error("Tugas tidak ditemukan")]
     NoSuchTask,
-    #[error("Hanya task yang dibuat di aplikasi ini yang bisa dibatalkan")]
+    #[error("Hanya tugas yang dibuat di aplikasi ini yang bisa dibatalkan")]
     NotCreatedHere,
     #[error("Database lokal dibuat oleh versi aplikasi yang lebih baru")]
     TooNew,

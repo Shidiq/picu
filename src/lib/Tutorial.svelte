@@ -24,7 +24,7 @@
   <!-- It takes the focus, so the arrow keys scroll it. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
   <div class="body" tabindex="0" role="region" aria-label="Isi tutorial">
-    <h2>1. Tulis task dalam satu baris</h2>
+    <h2>1. Tulis tugas dalam satu baris</h2>
     <p>
       {#if quickAdd}Tekan <kbd>{quickAdd}</kbd> dari aplikasi apa pun, atau <kbd>A</kbd> di jendela ini.{:else}Tekan
         <kbd>A</kbd> di jendela ini.{/if}
@@ -40,39 +40,38 @@
       {/each}
     </dl>
     <p>
-      Bagian yang disorot tidak masuk ke judul. Kalau salah dikenali, tekan Backspace tepat setelahnya. Tanpa proyek, task
+      Bagian yang disorot tidak masuk ke judul. Kalau salah dikenali, tekan Backspace tepat setelahnya. Tanpa proyek, tugas
       masuk ke Inbox.
     </p>
 
     <h2>2. Kerjakan dari Hari ini</h2>
     <p>
-      Task yang terlambat ada di atas. Pilih dengan <kbd>↑</kbd> <kbd>↓</kbd>, lalu <kbd>X</kbd> untuk selesai,
+      Tugas yang terlambat ada di atas. Pilih dengan <kbd>↑</kbd> <kbd>↓</kbd>, lalu <kbd>X</kbd> untuk selesai,
       <kbd>T</kbd> untuk jadwal ulang, <kbd>M</kbd> untuk pindah proyek, atau <kbd>E</kbd> untuk edit.
     </p>
     <p>
-      Salah tekan? <kbd>⌘Z</kbd> mengurungkan. Tepat setelah menambah task, <kbd>⌘Z</kbd> juga memindahkan page-nya ke trash
+      Salah tekan? <kbd>⌘Z</kbd> mengurungkan. Tepat setelah menambah tugas, <kbd>⌘Z</kbd> juga memindahkan page-nya ke trash
       Notion.
     </p>
 
-    <h2>3. Task berulang</h2>
+    <h2>3. Tugas berulang</h2>
     <p>
-      Tulis <code>tiap senin</code> saat menambah, atau isi "Berulang" di form edit. Saat task selesai, Picu membuat task
+      Tulis <code>tiap senin</code> saat menambah, atau isi "Berulang" di form edit. Saat tugas selesai, Picu membuat tugas
       berikutnya dengan tanggal setelah hari ini. Kosongkan "Berulang" untuk berhenti.
     </p>
 
-    <h2>4. Sub task</h2>
+    <h2>4. Subtugas</h2>
     <p>
-      Buka task dengan <kbd>E</kbd>, tulis di kolom "Sub task", lalu Enter. Task yang sudah ada bisa dipindahkan ke bawah
-      task lain lewat "Task induk". Menyelesaikan induknya ikut menyelesaikan sub
-      task yang masih aktif.
+      Buka tugas dengan <kbd>E</kbd>, tulis di kolom "Subtugas", lalu Enter. Tugas yang sudah ada bisa dipindahkan ke bawah
+      tugas lain lewat "Tugas induk". Menyelesaikan induknya ikut menyelesaikan subtugas yang masih aktif.
     </p>
 
     <h2>5. Menambah langsung di Notion</h2>
     <p>
-      Cukup isi Nama Task. Biarkan Client ID kosong, dan jangan hapus kolomnya. Untuk task berulang, isi "Berulang" dari Picu,
+      Cukup isi Nama Task. Biarkan Client ID kosong, dan jangan hapus kolomnya. Untuk tugas berulang, isi "Berulang" dari Picu,
       karena kolom Recurrence memakai format khusus.
     </p>
-    <p>Task dari Notion muncul paling lama 1 menit saat jendela Picu terlihat, atau 5 menit di latar belakang.</p>
+    <p>Tugas dari Notion muncul paling lama 1 menit saat jendela Picu terlihat, atau 5 menit di latar belakang.</p>
 
     <h2>6. Offline dan sinkronisasi</h2>
     <p>

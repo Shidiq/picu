@@ -26,8 +26,10 @@
       name: 'Di daftar',
       keys: [
         ['Berpindah', '↑ ↓', 'J K'],
-        ['Tambah task', 'A'],
-        ['Cari', '/'],
+        ['Tambah tugas', 'A', '⌘N'],
+        ['Cari', '/', '⌘F'],
+        ['Buka Inbox sampai Selesai', '⌘1 – ⌘6'],
+        ['Ganti antara daftar dan kalender', 'C'],
         ['Selesaikan, atau buka lagi', 'X'],
         ['Edit', 'E', 'Enter'],
         ['Jadwalkan ulang', 'T'],
@@ -40,7 +42,7 @@
     {
       name: 'Saat menulis',
       keys: [
-        ['Simpan task baru', 'Enter'],
+        ['Simpan tugas baru', 'Enter'],
         ['Pakai saran proyek atau tag', 'Tab'],
         ['Kembalikan kata yang disorot ke judul', 'Backspace'],
         ['Simpan form edit', '⌘Enter'],

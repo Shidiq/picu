@@ -62,7 +62,7 @@ fn refresh(app: &AppHandle) {
     if let Some(tray) = app.tray_by_id("today") {
         let count = Some(agenda.today).filter(|n| *n > 0).map_or_else(String::new, |n| n.to_string());
         let _ = tray.set_title(Some(count));
-        let _ = tray.set_tooltip(Some(format!("Picu: {} task hari ini", agenda.today)));
+        let _ = tray.set_tooltip(Some(format!("Picu: {} tugas hari ini", agenda.today)));
     }
     reminders::schedule(agenda.reminders);
 }
@@ -78,7 +78,7 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(
         app,
         &[
-            &MenuItem::with_id(app, "add", "Tambah Task", true, None::<&str>)?,
+            &MenuItem::with_id(app, "add", "Tambah Tugas", true, None::<&str>)?,
             &MenuItem::with_id(app, "open", "Buka Picu", true, None::<&str>)?,
             &PredefinedMenuItem::separator(app)?,
             &PredefinedMenuItem::quit(app, Some("Keluar dari Picu"))?,

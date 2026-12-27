@@ -424,7 +424,7 @@ impl Mirror {
                 }
                 // Todoist would close or delete them too, and they are not ours. Checked again next round.
                 Action::Send(..) if refusal => {
-                    let reason = "itemnya punya sub task di Todoist, jadi dibiarkan di sana";
+                    let reason = "itemnya punya subtugas di Todoist, jadi dibiarkan di sana";
                     let sql = "UPDATE todoist SET failed = ?2, command = NULL WHERE task_id = ?1";
                     Ok(tx.execute(sql, [&task_id, reason]).map(drop)?)
                 }

@@ -67,11 +67,11 @@
     </div>
 
     {#if native}
-      <h2>Kirim task ke aplikasi lain</h2>
+      <h2>Kirim tugas ke aplikasi lain</h2>
       {@render toggle(
         'calendar',
-        'Calendar',
-        'Semua task bertanggal. Perubahan di Calendar tidak kembali ke Picu.',
+        'Google Calendar',
+        'Semua tugas bertanggal, lewat Calendar di Mac ini. Perubahan di sana tidak kembali ke Picu.',
         !!agenda,
         oncalendar,
         reason(agenda),
@@ -79,7 +79,7 @@
       {@render toggle(
         'todoist',
         'Todoist',
-        'Task Hari ini. Centang di Todoist menyelesaikan task di Picu.',
+        'Tugas Hari ini. Centang di Todoist menyelesaikan tugas di Picu.',
         !!mirror,
         ontodoist,
         reason(mirror),
@@ -127,7 +127,7 @@
   }
 
   .error {
-    color: var(--high);
+    color: var(--danger);
   }
 
   kbd {

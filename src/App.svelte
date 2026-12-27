@@ -5,10 +5,13 @@
   import Editor from './lib/Editor.svelte'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import Keys from './lib/Keys.svelte'
+  import Month from './lib/Month.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Row from './lib/Row.svelte'
   import Settings from './lib/Settings.svelte'
   import Shortcut from './lib/Shortcut.svelte'
+  import SidebarPanel from './lib/Sidebar.svelte'
+  import Toolbar from './lib/Toolbar.svelte'
   import Tutorial from './lib/Tutorial.svelte'
   import {
     calendar,
@@ -30,6 +33,7 @@
     type View,
   } from './lib/backend.ts'
   import { addDays, daysBetween, label, longLabel, nextMonday } from './lib/dates.ts'
+  import { arrange, NO_FILTER, type Filter, type Sort } from './lib/list.ts'
 
   type Dialog =
     | { kind: 'palette' }
@@ -40,6 +44,8 @@
     | { kind: 'shortcut' }
     | { kind: 'settings' | 'tutorial' | 'keys' }
 
+  type Layout = 'list' | 'calendar'
+
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
     { kind: 'today', name: 'Hari ini' },
@@ -48,20 +54,31 @@
     { kind: 'all', name: 'Semua' },
     { kind: 'completed', name: 'Selesai' },
   ] as const
-  const EMPTY: Record<View['kind'], string> = {
-    inbox: 'Inbox kosong. Tekan A untuk menambah task.',
-    today: 'Tidak ada task untuk hari ini. Tekan A untuk menambah.',
-    upcoming: 'Tidak ada task dalam 7 hari ke depan',
-    waiting: 'Tidak ada task yang sedang ditunggu',
-    all: 'Tidak ada task aktif. Tekan A untuk menambah.',
-    completed: 'Belum ada task yang selesai dalam 7 hari terakhir',
-    project: 'Belum ada task aktif di sini. Tekan A untuk menambah.',
-    search: 'Tidak ada task yang cocok. Coba kata lain, atau tekan Esc.',
+  /** What an empty list says, and why it is empty. */
+  const EMPTY: Record<View['kind'], [string, string]> = {
+    inbox: ['Inbox kosong', 'Tugas baru tanpa proyek masuk ke sini.'],
+    today: ['Tidak ada tugas untuk hari ini', 'Tugas bertanggal hari ini atau yang terlambat muncul di sini.'],
+    upcoming: ['Tujuh hari ke depan kosong', 'Beri tanggal pada tugas untuk melihatnya di sini.'],
+    waiting: ['Tidak ada yang sedang ditunggu', 'Tugas berstatus Waiting for muncul di sini.'],
+    all: ['Tidak ada tugas aktif', 'Semua tugas yang belum selesai muncul di sini.'],
+    completed: ['Belum ada tugas yang selesai', 'Tugas yang selesai dalam 7 hari terakhir muncul di sini.'],
+    project: ['Belum ada tugas aktif di sini', 'Tugas yang ditambahkan dari halaman ini langsung masuk ke sini.'],
+    search: ['Tidak ada tugas yang cocok', 'Coba kata lain, atau tekan Esc untuk kembali.'],
   }
   const BATCH = 100
 
   let view = $state.raw<View>({ kind: 'today' })
-  let rows = $state.raw<Task[]>([])
+  let layout = $state<Layout>('list')
+  /** What the core answered for this view. */
+  let all = $state.raw<Task[]>([])
+  let filter = $state.raw<Filter>(NO_FILTER)
+  let sort = $state<Sort>('default')
+  /** Names of the closed sections. */
+  let folded = $state.raw<string[]>([])
+  /** The month the calendar shows. */
+  let month = $state('')
+  /** Why the first load failed. Later failures leave the list as it was. */
+  let broken = $state('')
   let side = $state.raw<Sidebar | null>(null)
   let status = $state.raw<Status>({ state: 'synced' })
   /** Null while the Todoist mirror is off. */
@@ -77,78 +94,127 @@
   let atLogin = $state(false)
   /** Height of the bar the list scrolls under. */
   let top = $state(56)
-  /** Chosen width. The CSS shows less of it when the window is too narrow. */
-  let sidebar = $state(Number(localStorage.getItem('sidebar')) || 240)
-
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
-  let search: HTMLInputElement
+  let panel: SidebarPanel
   let beforeSearch: View = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
 
   const today = $derived(side?.today ?? '')
   const projects = $derived(new Map(side?.projects.map((p) => [p.id, p])))
-  const headingIcon = $derived<IconName>(
-    view.kind === 'project' && projects.get(view.arg)?.area ? 'area' : view.kind,
-  )
-  const index = $derived(rows.findIndex((r) => r.id === currentId))
-  const current = $derived(rows[index])
-  const overdue = $derived(view.kind === 'today' ? rows.filter((r) => r.date && r.date < today) : [])
+  /** From these two, the calendar shows every task with a date: a month of only today would be empty. */
+  const wide = $derived(layout === 'calendar' && (view.kind === 'today' || view.kind === 'upcoming'))
+  const isArea = $derived(view.kind === 'project' && !!projects.get(view.arg)?.area)
+  const headingIcon = $derived<IconName>(wide ? 'calendar' : isArea ? 'area' : view.kind)
   const heading = $derived.by(() => {
+    if (wide) return 'Kalender'
     if (view.kind === 'project') return projects.get(view.arg)?.name ?? 'Proyek'
     if (view.kind === 'search') return 'Pencarian'
     return VIEWS.find((v) => v.kind === view.kind)?.name
   })
+
+  const arranged = $derived(arrange(all, filter, sort, side?.priorities ?? [], today))
+  const overdue = $derived(view.kind === 'today' ? arranged.filter((r) => r.date && r.date < today) : [])
   const sections = $derived.by(() => {
-    const shown = rows.slice(0, limit)
     if (view.kind === 'today' && overdue.length) {
       return [
-        { name: 'Terlambat', rows: shown.filter((r) => r.date! < today) },
-        { name: 'Hari ini', rows: shown.filter((r) => r.date! >= today) },
+        { name: 'Terlambat', rows: overdue },
+        { name: 'Hari ini', rows: arranged.filter((r) => r.date! >= today) },
       ].filter((s) => s.rows.length)
     }
     if (view.kind === 'upcoming') {
-      return [...Map.groupBy(shown, (r) => r.date!)].map(([date, rows]) => ({ name: longLabel(date), rows }))
+      const days = [...Map.groupBy(arranged, (r) => r.date!)].sort(([a], [b]) => a.localeCompare(b))
+      return days.map(([date, rows]) => ({ name: longLabel(date), rows }))
     }
-    return [{ name: '', rows: shown }]
+    return [{ name: '', rows: arranged }]
+  })
+  /** The tasks the keyboard moves through: what is on screen, in that order. */
+  const rows = $derived.by(() => {
+    if (layout === 'list') return sections.flatMap((s) => (folded.includes(s.name) ? [] : s.rows))
+    const due = (task: Task) => `${task.date} ${task.time ?? ''}`
+    return arranged.filter((r) => r.date).sort((a, b) => due(a).localeCompare(due(b)))
+  })
+  /** The first `limit` rows, still in their sections. */
+  const shown = $derived.by(() => {
+    let left = limit
+    return sections.map((section) => {
+      const closed = folded.includes(section.name)
+      const rows = closed ? [] : section.rows.slice(0, Math.max(left, 0))
+      left -= rows.length
+      return { ...section, closed, rows, count: section.rows.length }
+    })
+  })
+  const index = $derived(rows.findIndex((r) => r.id === currentId))
+  const current = $derived(rows[index])
+
+  const summary = $derived.by(() => {
+    const count = arranged.length
+    if (count !== all.length) return `${count} dari ${all.length} tugas`
+    if (layout === 'calendar') return `${rows.length} tugas bertanggal`
+    switch (view.kind) {
+      case 'today':
+        return `${count} tugas • ${overdue.length ? `${overdue.length} terlambat` : 'Fokus pada hari ini'}`
+      case 'upcoming':
+        return `${count} tugas • 7 hari ke depan`
+      case 'completed':
+        return `${count} tugas • 7 hari terakhir`
+      case 'search':
+        return `${count} tugas cocok dengan “${view.arg}”`
+      case 'project':
+        return `${count} tugas aktif • ${isArea ? 'Area' : 'Proyek'}`
+      case 'inbox':
+        return `${count} tugas • Belum masuk proyek`
+      default:
+        return `${count} tugas aktif`
+    }
   })
 
   // ---- data ------------------------------------------------------------------------
 
   let latest = 0
-  /** The view being opened. `view` follows together with its rows, never before them. */
-  let target: View = { kind: 'today' }
+  /** What is being opened. `view` and `layout` follow together with their rows, never before them. */
+  let target: { view: View; layout: Layout } = { view: { kind: 'today' }, layout: 'list' }
 
   /** Reloads the list and sidebar. A slower, older answer never replaces a newer one. */
   async function load() {
     const request = ++latest
     const next = target
+    const dated = next.layout === 'calendar' && (next.view.kind === 'today' || next.view.kind === 'upcoming')
     try {
       const [newRows, newSide] = await Promise.all([
-        call<Task[]>({ cmd: 'view', view: next }),
+        call<Task[]>({ cmd: 'view', view: dated ? { kind: 'all' } : next.view }),
         call<Sidebar>({ cmd: 'sidebar' }),
       ])
       if (request !== latest) return
-      if (next !== view) {
+      const moved = next.view !== view || next.layout !== layout
+      if (moved) {
         currentId = null
         limit = BATCH
         list?.scrollTo(0, 0)
       }
+      if (next.view !== view) filter = NO_FILTER
       const position = Math.max(index, 0)
-      view = next
-      rows = newRows
+      view = next.view
+      layout = next.layout
+      all = newRows
       side = newSide
-      // When the current task leaves the list, the one that takes its place becomes current.
-      if (!rows.some((r) => r.id === currentId)) {
-        currentId = rows[Math.min(position, rows.length - 1)]?.id ?? null
-      }
+      broken = ''
+      if (moved && layout === 'calendar') turn(newSide.today.slice(0, 7))
+      keepCurrent(position)
       await tick()
       if (!dialog && (document.activeElement === document.body || list?.contains(document.activeElement))) {
         focusRow()
       }
     } catch (error) {
-      say(String(error), { error: true })
+      if (side) say(String(error), { error: true })
+      else broken = String(error)
     }
+  }
+
+  /** When the current task leaves the list, the one that takes its place becomes current. */
+  function keepCurrent(position = Math.max(index, 0)) {
+    if (layout === 'calendar' || rows.some((r) => r.id === currentId)) return
+    currentId = rows[Math.min(position, rows.length - 1)]?.id ?? null
   }
 
   async function run(command: Command, text?: string) {
@@ -180,30 +246,66 @@
     currentId = id
     const at = rows.findIndex((r) => r.id === id)
     if (at >= limit - 10) limit = at + BATCH
+    if (layout === 'calendar') month = rows[at]?.date?.slice(0, 7) ?? month
     await tick()
     focusRow()
   }
 
   async function show(next: View) {
-    target = next
+    target = { ...target, view: next }
     adding = false
     if (next.kind !== 'search') {
       query = ''
-      search.blur()
+      panel.blurSearch()
     }
     await load()
+  }
+
+  async function arrangeAs(next: Layout) {
+    target = { ...target, layout: next }
+    await load()
+  }
+
+  /** Shows a month. Keys must not act on a task that is out of sight, so the current one changes too. */
+  function turn(to: string) {
+    month = to
+    const inMonth = rows.filter((r) => r.date!.startsWith(to))
+    currentId = (inMonth.find((r) => r.date! >= today) ?? inMonth[0])?.id ?? null
+  }
+
+  function setFilter(next: Filter) {
+    filter = next
+    limit = BATCH
+    if (layout === 'calendar') turn(month)
+    else keepCurrent(0)
+  }
+
+  function setSort(next: Sort) {
+    sort = next
+    list?.scrollTo(0, 0)
+  }
+
+  function fold(name: string) {
+    folded = folded.includes(name) ? folded.filter((n) => n !== name) : [...folded, name]
+    keepCurrent(0)
+  }
+
+  async function showUndated() {
+    target = { view: wide ? { kind: 'all' } : view, layout: 'list' }
+    await load()
+    setFilter({ ...NO_FILTER, due: 'none' })
   }
 
   function onsearch() {
     if (view.kind !== 'search') beforeSearch = view
     if (query.trim()) show({ kind: 'search', arg: query })
-    else show(beforeSearch).then(() => search.focus())
+    else show(beforeSearch).then(() => panel.focusSearch())
   }
 
   function onsearchkey(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       if (view.kind === 'search') show(beforeSearch)
-      else search.blur(), focusRow()
+      else panel.blurSearch(), focusRow()
     } else if (event.key === 'ArrowDown' || (event.key === 'Enter' && !event.isComposing)) {
       select(rows[0]?.id)
     } else return
@@ -224,7 +326,7 @@
       const after = when
         ? `. Berikutnya ${when}`
         : unknown_rule
-          ? `. Pengulangan “${task.repeats}” tidak dikenali, jadi task berikutnya tidak dibuat`
+          ? `. Pengulangan “${task.repeats}” tidak dikenali, jadi tugas berikutnya tidak dibuat`
           : ''
       say(`Selesai: ${task.title}${after}`, { undo: true })
     } catch (error) {
@@ -252,7 +354,7 @@
 
   function open(task: Task) {
     if (task.url) openInNotion(task.url).catch((error) => say(String(error), { error: true }))
-    else say('Task ini belum terkirim ke Notion')
+    else say('Tugas ini belum terkirim ke Notion')
   }
 
   function startAdding() {
@@ -284,7 +386,7 @@
       mirror = await todoist(!mirror)
       say(
         mirror
-          ? 'Task Hari ini dikirim ke Todoist. Centang di sana menyelesaikan task di sini'
+          ? 'Tugas Hari ini dikirim ke Todoist. Centang di sana menyelesaikan tugas di sini'
           : 'Sinkronisasi Todoist dimatikan. Item yang sudah ada di sana dibiarkan',
       )
     } catch (error) {
@@ -297,7 +399,7 @@
       agenda = await calendar(!agenda)
       say(
         agenda
-          ? 'Task bertanggal akan ditulis ke Calendar'
+          ? 'Tugas bertanggal akan ditulis ke Calendar'
           : 'Penulisan ke Calendar dimatikan. Acara yang sudah ada di sana dibiarkan',
       )
     } catch (error) {
@@ -322,7 +424,7 @@
 
   function dateOptions(tasks: Task[]): Option[] {
     const to = (date: string | null, time: string | null = null) => () => {
-      const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} task`
+      const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} tugas`
       const when = date ? label(date, today) : 'tanpa tanggal'
       run({ cmd: 'reschedule', ids: tasks.map((t) => t.id), date, time }, `Dijadwalkan ${when}: ${what}`)
     }
@@ -341,7 +443,7 @@
     const { title, date, time, recurrence } = await call<Parsed>({ cmd: 'parse', text, ignored: [], caret: 0 })
     if (title || !date || recurrence) return null
     const when = [label(date, today), time].filter(Boolean).join(' ')
-    const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} task`
+    const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} tugas`
     return {
       label: `${longLabel(date)} ${date.slice(0, 4)}${time ? ` ${time}` : ''}`,
       run: () => run({ cmd: 'reschedule', ids: tasks.map((t) => t.id), date, time }, `Dijadwalkan ${when}: ${what}`),
@@ -362,22 +464,25 @@
     const task = current
     const onTask: Option[] = task
       ? [
-          { label: task.complete ? 'Buka lagi task ini' : 'Selesaikan task ini', hint: 'X', run: () => toggle(task) },
-          { label: 'Edit task ini', hint: 'E', run: () => (dialog = { kind: 'edit', task }) },
-          { label: 'Jadwalkan ulang task ini', hint: 'T', run: () => (dialog = { kind: 'date', tasks: [task] }) },
-          { label: 'Pindahkan task ini', hint: 'M', run: () => (dialog = { kind: 'project', task }) },
-          { label: 'Buka task ini di Notion', hint: '⌘O', run: () => open(task) },
+          { label: task.complete ? 'Buka lagi tugas ini' : 'Selesaikan tugas ini', hint: 'X', run: () => toggle(task) },
+          { label: 'Edit tugas ini', hint: 'E', run: () => (dialog = { kind: 'edit', task }) },
+          { label: 'Jadwalkan ulang tugas ini', hint: 'T', run: () => (dialog = { kind: 'date', tasks: [task] }) },
+          { label: 'Pindahkan tugas ini', hint: 'M', run: () => (dialog = { kind: 'project', task }) },
+          { label: 'Buka tugas ini di Notion', hint: '⌘O', run: () => open(task) },
         ]
       : []
     return [
-      { label: 'Tambah task', hint: 'A', run: startAdding },
+      { label: 'Tambah tugas', hint: 'A', run: startAdding },
       ...VIEWS.map((v) => ({ label: `Buka ${v.name}`, run: () => void show({ kind: v.kind }) })),
       ...onTask,
       ...(overdue.length
         ? [{ label: 'Jadwalkan ulang semua yang terlambat', hint: '⇧T', run: () => (dialog = { kind: 'date', tasks: overdue }) }]
         : []),
       { label: 'Urungkan', hint: '⌘Z', run: undo },
-      { label: 'Cari', hint: '/', run: () => search.focus() },
+      { label: 'Cari', hint: '/', run: () => panel.focusSearch() },
+      layout === 'list'
+        ? { label: 'Tampilkan sebagai kalender', hint: 'C', run: () => void arrangeAs('calendar') }
+        : { label: 'Tampilkan sebagai daftar', hint: 'C', run: () => void arrangeAs('list') },
       { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Pengaturan', hint: '⌘,', run: () => showDialog('settings') },
@@ -385,7 +490,7 @@
       ...(native
         ? [
             { label: 'Kirim Hari ini ke Todoist', hint: mirror ? 'aktif' : 'nonaktif', run: toggleTodoist },
-            { label: 'Kirim task ke Calendar', hint: agenda ? 'aktif' : 'nonaktif', run: toggleCalendar },
+            { label: 'Kirim tugas ke Calendar', hint: agenda ? 'aktif' : 'nonaktif', run: toggleCalendar },
           ]
         : []),
       { label: 'Tutorial', run: () => showDialog('tutorial') },
@@ -401,9 +506,15 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (dialog) return
-    const typing = event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement
+    const typing = 
+      event.target instanceof HTMLInputElement ||
+      event.target instanceof HTMLTextAreaElement ||
+      event.target instanceof HTMLSelectElement
     if (event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey) {
       if (event.key === 'k') dialog = { kind: 'palette' }
+      else if (event.key === 'n') startAdding()
+      else if (event.key === 'f') panel.focusSearch(true)
+      else if (VIEWS[Number(event.key) - 1]) show({ kind: VIEWS[Number(event.key) - 1]!.kind })
       else if (event.key === 'z' && !native) undoFocused() // the app menu handles it natively
       else if (event.key === 'o' && current) open(current)
       else return
@@ -424,18 +535,21 @@
         select(rows[Math.max(index - 1, 0)]?.id)
         break
       case '/':
-        search.focus()
-        search.select()
+        panel.focusSearch(true)
         break
       case 'a':
         startAdding()
+        break
+      case 'c':
+        arrangeAs(layout === 'list' ? 'calendar' : 'list')
         break
       case 'T':
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
         break
       case 'Escape':
-        if (view.kind !== 'search') return
-        show(beforeSearch)
+        if (adding) stopAdding()
+        else if (view.kind === 'search') show(beforeSearch)
+        else return
         break
       case 'x':
         if (task) toggle(task)
@@ -464,21 +578,6 @@
     event.preventDefault()
   }
 
-  $effect(() => document.documentElement.style.setProperty('--sidebar-chosen', `${sidebar}px`))
-
-  /** Keeps 360px for the list, like `--sidebar` in app.css. */
-  function resize(width: number) {
-    sidebar = Math.round(Math.max(180, Math.min(width, innerWidth - 360)))
-    localStorage.setItem('sidebar', String(sidebar))
-  }
-
-  function onresizekey(event: KeyboardEvent & { currentTarget: HTMLElement }) {
-    const step = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
-    if (!step) return
-    event.preventDefault()
-    resize(event.currentTarget.parentElement!.offsetWidth + step)
-  }
-
   /** Renders the next batch when the end of a long list comes into view. */
   function more(sentinel: HTMLElement) {
     const observer = new IntersectionObserver((entries) => {
@@ -487,27 +586,6 @@
     observer.observe(sentinel)
     return () => observer.disconnect()
   }
-
-  const listed = (area: boolean) =>
-    side?.projects.filter((p) => p.area === area && (!p.complete || p.count)) ?? []
-
-  function statusText(status: Status): string {
-    switch (status.state) {
-      case 'synced':
-        return 'Tersinkron'
-      case 'pending':
-        return status.count ? `${status.count} menunggu` : 'Menyinkronkan'
-      case 'offline':
-        return status.count ? `Offline, ${status.count} menunggu` : 'Offline'
-      case 'failed':
-        return `Gagal: ${status.reason}`
-    }
-  }
-
-  const statusIcon = (state: Status['state']): IconName => (state === 'pending' ? 'repeat' : state)
-
-  const isOpen = (kind: View['kind'], arg?: string) =>
-    view.kind === kind && (arg === undefined || ('arg' in view && view.arg === arg))
 
   /**
    * Cmd+Z undoes typing while a field has focus, and the last task change otherwise.
@@ -536,102 +614,49 @@
 
 <svelte:window {onkeydown} onfocus={load} />
 
-{#snippet service(name: string, status: Status)}
-  <span class={['service', { failed: status.state === 'failed' }]}>
-    <Icon name={statusIcon(status.state)} />
-    <span>{name}</span>
-    <span class="name state" title={statusText(status)}>{statusText(status)}</span>
-  </span>
-{/snippet}
-
-{#snippet group(name: string, area: boolean)}
-  {#if listed(area).length}
-    <h2>{name}</h2>
-    {#each listed(area) as project (project.id)}
-      <button
-        class="nav"
-        aria-current={isOpen('project', project.id) ? 'page' : undefined}
-        onclick={() => show({ kind: 'project', arg: project.id })}
-      >
-        <Icon name={area ? 'area' : 'project'} />
-        <span class="name">{project.name}</span>
-        {#if project.count}<span class="count">{project.count}</span>{/if}
-      </button>
-    {/each}
-  {/if}
-{/snippet}
-
 <div class="app">
-  <aside>
-    <div class="drag" data-tauri-drag-region></div>
-    <div class="search">
-      <Icon name="search" />
-      <input
-        type="search"
-        aria-label="Cari task"
-        placeholder="Cari"
-        autocomplete="off"
-        spellcheck="false"
-        bind:this={search}
-        bind:value={query}
-        oninput={onsearch}
-        onkeydown={onsearchkey}
-      />
-      <kbd>/</kbd>
-    </div>
-    <nav aria-label="Daftar">
-      {#each VIEWS as item (item.kind)}
-        <button
-          class="nav"
-          aria-current={isOpen(item.kind) ? 'page' : undefined}
-          onclick={() => show({ kind: item.kind })}
-        >
-          <Icon name={item.kind} />
-          <span class="name">{item.name}</span>
-          {#if item.kind !== 'completed' && side?.counts[item.kind]}
-            <span class="count">{side.counts[item.kind]}</span>
-          {/if}
-        </button>
-      {/each}
-      {@render group('Area', true)}
-      {@render group('Proyek', false)}
-    </nav>
-    <div class="services">
-      <button class="sync" onclick={showDetails}>
-        {@render service('Notion', status)}
-        {#if mirror}{@render service('Todoist', mirror)}{/if}
-        {#if agenda}{@render service('Calendar', agenda)}{/if}
-      </button>
-    </div>
-    <!-- A focusable separator is a widget in ARIA; Svelte only knows the static kind. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div
-      class="resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Lebar sidebar"
-      aria-valuenow={sidebar}
-      aria-valuemin={180}
-      tabindex="0"
-      onpointerdown={(event) => {
-        if (event.button !== 0) return
-        event.preventDefault()
-        event.currentTarget.setPointerCapture(event.pointerId)
-      }}
-      onpointermove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) resize(event.clientX)
-      }}
-      onkeydown={onresizekey}
-    ></div>
-  </aside>
+  <SidebarPanel
+    bind:this={panel}
+    bind:query
+    {side}
+    {view}
+    lists={VIEWS}
+    {status}
+    {mirror}
+    {agenda}
+    onshow={show}
+    {onsearch}
+    {onsearchkey}
+    onstatus={showDetails}
+    ondialog={showDialog}
+  />
 
   <main>
     <div class="top" bind:offsetHeight={top}>
       <header data-tauri-drag-region>
-        <Icon name={headingIcon} size={24} />
-        <h1>{heading}</h1>
-        <button class="add-button" onclick={startAdding}><Icon name="add" /> Tambah task <kbd>A</kbd></button>
+        <span class="icon"><Icon name={headingIcon} size={24} /></span>
+        <div class="heading">
+          <h1 title={heading}>{heading}</h1>
+          {#if side}<p>{summary}</p>{/if}
+        </div>
+        <button class="button primary" aria-label="Tambah tugas" onclick={startAdding}>
+          <Icon name="add" /><span>Tambah tugas</span><kbd>A</kbd>
+        </button>
       </header>
+      <div class="tools">
+        <Toolbar
+          tasks={all}
+          {filter}
+          {sort}
+          {layout}
+          order={view.kind === 'completed' ? 'Terakhir selesai' : 'Deadline'}
+          {projects}
+          priorities={side?.priorities ?? []}
+          onfilter={setFilter}
+          onsort={setSort}
+          onlayout={arrangeAs}
+        />
+      </div>
       {#if adding}
         <div class="add">
           <Composer
@@ -646,41 +671,80 @@
       {/if}
     </div>
     <div class="list" bind:this={list} style:padding-top="{top + 6}px" style:scroll-padding-top="{top + 6}px">
-      {#each sections as section (section.name)}
-        {#if section.name}
-          <div class="section">
-            <h2>{section.name}</h2>
-            {#if section.name === 'Terlambat'}
-              <button onclick={() => (dialog = { kind: 'date', tasks: overdue })}>
-                Jadwalkan ulang semua <kbd>⇧T</kbd>
-              </button>
+      {#if broken}
+        <div class="empty">
+          <h2>Daftar tugas tidak bisa dibuka</h2>
+          <p>{broken}</p>
+          <button class="button" onclick={load}>Coba lagi</button>
+        </div>
+      {:else if !side}
+        <div class="empty"><p>Memuat tugas…</p></div>
+      {:else if layout === 'calendar'}
+        <Month
+          tasks={rows}
+          {month}
+          {today}
+          {currentId}
+          priorities={side.priorities}
+          undated={arranged.length - rows.length}
+          onmonth={turn}
+          onselect={(task) => select(task.id)}
+          onedit={(task) => (dialog = { kind: 'edit', task })}
+          onundated={showUndated}
+        />
+      {:else}
+        {#each shown as section (section.name)}
+          {#if section.name}
+            <div class={['section', { late: section.name === 'Terlambat' }]}>
+              <h2>
+                <button class={{ closed: section.closed }} aria-expanded={!section.closed} onclick={() => fold(section.name)}>
+                  <Icon name="down" />{section.name}<span class="count">{section.count}</span>
+                </button>
+              </h2>
+              {#if section.name === 'Terlambat'}
+                <button class="quiet" onclick={() => (dialog = { kind: 'date', tasks: overdue })}>
+                  Jadwalkan ulang semua <kbd>⇧T</kbd>
+                </button>
+              {/if}
+            </div>
+          {/if}
+          <ul aria-label={section.name || heading}>
+            {#each section.rows as task (task.id)}
+              <Row
+                {task}
+                {today}
+                {projects}
+                priorities={side.priorities}
+                current={task.id === currentId}
+                within={view.kind === 'project' ? view.arg : null}
+                ontoggle={() => toggle(task)}
+                onselect={() => select(task.id)}
+                onedit={() => (dialog = { kind: 'edit', task })}
+                ondate={() => (dialog = { kind: 'date', tasks: [task] })}
+                onmove={() => (dialog = { kind: 'project', task })}
+                onopen={() => open(task)}
+              />
+            {/each}
+          </ul>
+        {/each}
+        {#if rows.length > limit}
+          {#key limit}<div {@attach more}></div>{/key}
+        {:else if !all.length}
+          <div class="empty">
+            <Icon name={headingIcon} size={32} />
+            <h2>{EMPTY[view.kind][0]}</h2>
+            <p>{EMPTY[view.kind][1]}</p>
+            {#if view.kind !== 'search' && view.kind !== 'completed'}
+              <button class="button" onclick={startAdding}>Tambah tugas</button>
             {/if}
           </div>
+        {:else if !arranged.length}
+          <div class="empty">
+            <h2>Tidak ada tugas yang cocok</h2>
+            <p>{all.length} tugas di daftar ini tersembunyi oleh filter.</p>
+            <button class="button" onclick={() => setFilter(NO_FILTER)}>Hapus filter</button>
+          </div>
         {/if}
-        <ul aria-label={section.name || heading}>
-          {#each section.rows as task (task.id)}
-            <Row
-              {task}
-              {today}
-              {projects}
-              priorities={side?.priorities ?? []}
-              current={task.id === currentId}
-              dated={view.kind === 'upcoming' || (view.kind === 'today' && task.date === today)}
-              within={view.kind === 'project' ? view.arg : null}
-              ontoggle={() => toggle(task)}
-              onselect={() => select(task.id)}
-              onedit={() => (dialog = { kind: 'edit', task })}
-            />
-          {/each}
-        </ul>
-      {/each}
-      {#if rows.length > limit}
-        {#key limit}<div {@attach more}></div>{/key}
-      {:else if side && !rows.length}
-        <div class="empty">
-          <Icon name={view.kind} size={36} />
-          <p>{EMPTY[view.kind]}</p>
-        </div>
       {/if}
     </div>
   </main>
@@ -756,163 +820,6 @@
     height: 100%;
   }
 
-  aside {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    padding: 0 12px 8px;
-    background: var(--side);
-    border-right: 1px solid var(--line);
-  }
-
-  .drag {
-    /* Room for the window buttons. */
-    flex: none;
-    height: 52px;
-  }
-
-  .resize {
-    position: absolute;
-    z-index: 2;
-    top: 0;
-    right: -4px;
-    bottom: 0;
-    width: 8px;
-    cursor: col-resize;
-  }
-
-  nav {
-    flex: 1;
-    min-height: 0;
-    margin-top: 12px;
-    overflow-y: auto;
-  }
-
-  .search {
-    position: relative;
-    color: var(--muted);
-  }
-
-  .search > :global(svg) {
-    position: absolute;
-    top: 8px;
-    left: 8px;
-    pointer-events: none;
-  }
-
-  .search input {
-    padding-left: 32px;
-    color: var(--text);
-    background: var(--open);
-    appearance: none;
-    -webkit-appearance: none;
-  }
-
-  .search kbd {
-    position: absolute;
-    top: 6px;
-    right: 8px;
-    pointer-events: none;
-  }
-
-  .search input:focus + kbd,
-  .search input:not(:placeholder-shown) + kbd {
-    display: none;
-  }
-
-  .nav,
-  .service {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    height: 28px;
-    padding: 0 8px;
-  }
-
-  .nav,
-  .sync {
-    border-radius: 6px;
-  }
-
-  .nav > :global(svg) {
-    color: var(--muted);
-  }
-
-  .name {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .nav:hover,
-  .sync:hover {
-    background: var(--hover);
-  }
-
-  .nav:active,
-  .sync:active {
-    background: var(--open);
-  }
-
-  .nav[aria-current] {
-    background: var(--open);
-    font-weight: 500;
-  }
-
-  .count {
-    color: var(--muted);
-    font-weight: 400;
-    font-variant-numeric: tabular-nums;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--accent);
-  }
-
-  nav h2 {
-    margin: 20px 8px 4px;
-    color: var(--muted);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .services {
-    padding-top: 8px;
-    border-top: 1px solid var(--line);
-  }
-
-  .sync {
-    display: block;
-    width: 100%;
-    font-size: 12px;
-  }
-
-  .service {
-    height: 24px;
-  }
-
-  .service > :global(svg),
-  .state {
-    color: var(--muted);
-  }
-
-  .state {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .failed > :global(svg),
-  .failed .state {
-    color: var(--high);
-  }
-
   main {
     container-type: inline-size;
     position: relative;
@@ -942,49 +849,76 @@
     pointer-events: none;
   }
 
-  header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 32px 32px 12px;
+  /* Wide windows get wider margins, not longer lines. */
+  main {
+    --edge: max(32px, (100cqw - 1080px) / 2);
   }
 
-  h1 {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    overflow: hidden;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 32px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  header {
+    display: flex;
+    align-items: start;
+    gap: 12px;
+    padding: 28px var(--edge) 12px;
+  }
+
+  /* The title, the section names and the task titles share one left edge, 30px in. */
+  .icon {
+    margin: 5px -6px 0 0;
+    color: var(--accent);
     pointer-events: none;
   }
 
-  .add-button {
+  .heading {
+    flex: 1;
+    min-width: 0;
+    pointer-events: none;
+  }
+
+  h1 {
+    margin: 0;
+    overflow: hidden;
+    font-size: 28px;
+    font-weight: 650;
+    letter-spacing: -0.015em;
+    line-height: 34px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .heading p {
+    margin: 2px 0 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  header .button {
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     height: 32px;
-    margin-right: -8px;
-    padding: 0 8px;
-    color: var(--accent);
-    border-radius: 8px;
+    margin-top: 2px;
+    padding: 0 10px 0 8px;
   }
 
-  .add-button:hover {
-    background: var(--hover);
+  header kbd {
+    margin-left: 4px;
+    color: inherit;
+    font-size: 12px;
+    opacity: 0.8;
   }
 
-  .add-button:active {
-    background: var(--open);
+  .tools {
+    padding: 0 var(--edge) 10px;
   }
 
   /* The new task lies on the list like a card. */
   .add {
-    margin: 0 24px 12px;
+    margin: 0 calc(var(--edge) - 10px) 12px;
     padding: 4px 4px 12px;
     background: var(--sheet);
     border-radius: 12px;
@@ -993,7 +927,7 @@
 
   .list {
     height: 100%;
-    padding: 0 24px 64px;
+    padding: 0 calc(var(--edge) - 10px) 64px;
     overflow-y: auto;
   }
 
@@ -1001,8 +935,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    margin: 0 8px 4px;
-    padding: 0 0 4px;
+    margin: 0 10px 4px;
+    padding-bottom: 4px;
     border-bottom: 1px solid var(--line);
   }
 
@@ -1016,34 +950,84 @@
     list-style: none;
   }
 
-  .section button {
-    padding: 2px 8px;
-    margin-right: -8px;
-    color: var(--muted);
-    font-size: 12px;
-    border-radius: 6px;
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 24px;
   }
 
-  .section button:hover {
+  h2 button {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    margin-left: -1px;
+    padding: 2px 6px 2px 0;
+    border-radius: 7px;
+  }
+
+  h2 button:hover,
+  .quiet:hover {
     background: var(--hover);
   }
 
-  .section button:active {
-    background: var(--open);
+  h2 :global(svg) {
+    color: var(--muted);
+    transition: transform 150ms var(--ease);
+  }
+
+  .closed > :global(svg) {
+    transform: rotate(-90deg);
+  }
+
+  .count {
+    min-width: 20px;
+    margin-left: -5px;
+    padding: 0 6px;
+    color: var(--muted-tint);
+    background: var(--fill);
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 18px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .late .count {
+    color: var(--danger);
+    background: var(--danger-soft);
+  }
+
+  .quiet {
+    margin-right: -8px;
+    padding: 4px 8px;
+    color: var(--muted-tint);
+    font-size: 13px;
+    border-radius: 7px;
   }
 
   .empty {
     display: grid;
     justify-items: center;
-    gap: 12px;
-    margin: 18vh 24px 0;
+    margin: 14vh 24px 0;
     color: var(--muted);
     text-align: center;
   }
 
+  .empty h2 {
+    margin-top: 12px;
+    color: var(--text);
+  }
+
   .empty p {
-    max-width: 34ch;
-    margin: 0;
+    max-width: 44ch;
+    margin: 2px 0 0;
+  }
+
+  .empty .button {
+    margin-top: 16px;
+    color: var(--text);
   }
 
   .toast {
@@ -1096,16 +1080,23 @@
   }
 
   @container (max-width: 520px) {
-    header {
-      padding-inline: 16px;
+    .top,
+    .list {
+      --edge: 16px;
     }
 
     .list {
-      padding-inline: 8px;
+      padding-inline: 6px;
     }
 
-    .add {
-      margin-inline: 8px;
+    header kbd,
+    header .button span,
+    .quiet kbd {
+      display: none;
+    }
+
+    header .button {
+      padding: 0 8px;
     }
   }
 </style>

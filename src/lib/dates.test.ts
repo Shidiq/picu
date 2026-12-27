@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, label, nextMonday } from './dates.ts'
+import { addDays, addMonths, label, monthDays, nextMonday } from './dates.ts'
 
 const today = '2026-12-22' // a Tuesday
 
@@ -18,4 +18,15 @@ test('arithmetic crosses months, years and leap days', () => {
   assert.equal(nextMonday(today), '2026-12-28')
   assert.equal(nextMonday('2026-12-28'), '2027-01-04')
   assert.equal(nextMonday('2026-12-27'), '2026-12-28')
+})
+
+test('months start on Monday and cover whole weeks', () => {
+  assert.equal(addMonths('2026-12', 1), '2027-01')
+  assert.equal(addMonths('2027-01', -1), '2026-12')
+  // [first day shown, last day shown, days]; February 2027 is exactly four weeks.
+  const cases = { '2026-12': ['2026-11-30', '2027-01-03', 35], '2027-02': ['2027-02-01', '2027-02-28', 28], '2026-08': ['2026-07-27', '2026-09-06', 42] }
+  for (const [month, expected] of Object.entries(cases)) {
+    const days = monthDays(month)
+    assert.deepEqual([days[0], days.at(-1), days.length], expected)
+  }
 })

@@ -60,7 +60,7 @@
     {:else if status.state === 'offline'}
       <p>Tidak ada koneksi ke Notion. Perubahan tersimpan di Mac ini dan dikirim saat koneksi kembali.</p>
     {:else if status.state === 'pending'}
-      <p>{status.count} task sedang menunggu dikirim ke Notion.</p>
+      <p>{status.count} tugas sedang menunggu dikirim ke Notion.</p>
     {:else}
       <p>Semua perubahan sudah ada di Notion.</p>
     {/if}
@@ -84,22 +84,22 @@
       {#if mirror.state === 'failed'}
         <p class="reason">{mirror.reason}</p>
       {:else if mirror.state === 'offline'}
-        <p>Tidak ada koneksi ke Todoist. Task Hari ini dikirim saat koneksi kembali.</p>
+        <p>Tidak ada koneksi ke Todoist. Tugas Hari ini dikirim saat koneksi kembali.</p>
       {:else if mirror.state === 'pending'}
-        <p>Task Hari ini sedang disamakan dengan Todoist.</p>
+        <p>Tugas Hari ini sedang disamakan dengan Todoist.</p>
       {:else}
-        <p>Task Hari ini sudah sama di Todoist.</p>
+        <p>Tugas Hari ini sudah sama di Todoist.</p>
       {/if}
     {/if}
 
     {#if agenda}
-      <h2>Calendar</h2>
+      <h2>Google Calendar</h2>
       {#if agenda.state === 'failed'}
         <p class="reason">{agenda.reason}</p>
       {:else if agenda.state === 'synced'}
-        <p>Task bertanggal sudah ditulis ke Calendar di Mac ini. macOS yang meneruskannya ke perangkat lain.</p>
+        <p>Tugas bertanggal sudah ditulis ke Calendar di Mac ini. macOS yang meneruskannya ke perangkat lain.</p>
       {:else}
-        <p>Task bertanggal sedang ditulis ke Calendar.</p>
+        <p>Tugas bertanggal sedang ditulis ke Calendar.</p>
       {/if}
     {/if}
 
@@ -172,7 +172,7 @@
   }
 
   .reason {
-    color: var(--high);
+    color: var(--danger);
   }
 
   .muted,

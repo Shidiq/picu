@@ -329,7 +329,7 @@ impl App {
                 let patches = self.store.edit_all(&ids, |f| f.reschedule(date, time))?;
                 let label = match ids.as_slice() {
                     [id] => format!("Dijadwalkan ulang: {}", self.title(id)?),
-                    many => format!("{} task dijadwalkan ulang", many.len()),
+                    many => format!("{} tugas dijadwalkan ulang", many.len()),
                 };
                 self.remember_edits(label, ids.into_iter().zip(patches).collect());
             }
@@ -402,7 +402,7 @@ impl App {
                 for conflict in conflicts.iter_mut().filter(|c| c.field == "parent") {
                     for value in [&mut conflict.kept, &mut conflict.overwritten] {
                         if let Some(parent) = value.as_str().map(|id| self.store.parent(id)).transpose()? {
-                            *value = parent.map_or("Task tidak ditemukan".into(), |p| p.fields.title.into());
+                            *value = parent.map_or("Tugas tidak ditemukan".into(), |p| p.fields.title.into());
                         }
                     }
                 }

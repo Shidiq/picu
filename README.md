@@ -5,7 +5,7 @@ Semua perubahan disimpan di SQLite lokal dulu, lalu dikirim ke Notion di latar b
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/today-dark.png">
-  <img src="docs/today-light.png" width="980" alt="Jendela Picu: sidebar berisi daftar, area, dan proyek, serta task hari ini dengan yang terlambat di atas">
+  <img src="docs/today-light.png" width="980" alt="Jendela Picu: sidebar berisi daftar, area, dan proyek, serta tugas hari ini dengan yang terlambat di atas">
 </picture>
 
 Semua data di gambar fiktif.
@@ -15,14 +15,16 @@ Semua data di gambar fiktif.
 | Tombol | Fungsi |
 | :--- | :--- |
 | `⌃⌥Spasi` | Quick Add di atas aplikasi apa pun (ubah di Pengaturan) |
-| `A` | Tambah task di jendela utama |
+| `A` atau `⌘N` | Tambah tugas di jendela utama |
 | `↑` `↓` atau `J` `K` | Berpindah |
 | `X` | Selesai, atau buka lagi |
-| `E` atau `Enter` | Edit judul, catatan, proyek, task induk, sub task, status, prioritas, tenggat, pengulangan, tag |
-| `T` / `⇧T` | Jadwal ulang satu task / semua yang terlambat |
+| `E` atau `Enter` | Edit judul, catatan, proyek, tugas induk, subtugas, status, prioritas, deadline, pengulangan, tag |
+| `T` / `⇧T` | Jadwal ulang satu tugas / semua yang terlambat |
 | `M` | Pindah proyek |
 | `1` `2` `3` | Prioritas Tinggi, Sedang, Rendah |
-| `/` | Cari |
+| `/` atau `⌘F` | Cari |
+| `⌘1` sampai `⌘6` | Buka Inbox, Hari ini, Mendatang, Menunggu, Semua, Selesai |
+| `C` | Ganti antara daftar dan kalender |
 | `⌘K` | Semua perintah |
 | `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Calendar, Todoist |
 | `⌘Z` | Urungkan |
@@ -31,38 +33,43 @@ Semua data di gambar fiktif.
 
 Panduan singkatnya ada di menu Help, "Tutorial".
 
+Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, proyek, atau tag), lalu diurutkan. Filter
+kembali kosong saat pindah daftar. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang bertanggal.
+
+<img src="docs/calendar.png" width="980" alt="Tampilan kalender: tugas Desember dalam kisi bulan, yang terlambat berwarna merah lembut">
+
 Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
 Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
 
-<img src="docs/add-task.png" width="980" alt="Menulis task: besok, jam 14, #akademik, dan p1 disorot, dengan hasil bacaannya di bawah kolom">
+<img src="docs/add-task.png" width="980" alt="Menulis tugas: besok, jam 14, #akademik, dan p1 disorot, dengan hasil bacaannya di bawah kolom">
 
 - `jam 2` berarti 02.00; tulis `jam 2 siang` untuk 14.00.
 - `senin depan` berarti Senin di minggu kalender berikutnya.
 
-### Task berulang
+### Tugas berulang
 
-- Menyelesaikan task berulang membuat satu task baru dengan tanggal berikutnya, baik diselesaikan di Picu
+- Menyelesaikan tugas berulang membuat satu tugas baru dengan tanggal berikutnya, baik diselesaikan di Picu
   maupun di Notion. Yang lama tetap Done sebagai riwayat. Isi page (di bawah property) tidak ikut disalin.
-- Tanggal berikutnya selalu setelah hari ini, jadi task yang lama terlambat tidak menumpuk.
-- Mengurungkan atau membuka lagi di Picu juga membatalkan task baru itu, kecuali sudah kamu ubah.
+- Tanggal berikutnya selalu setelah hari ini, jadi tugas yang lama terlambat tidak menumpuk.
+- Mengurungkan atau membuka lagi di Picu juga membatalkan tugas baru itu, kecuali sudah kamu ubah.
 - Status `Delegate` dan `Decluter` menghentikan pengulangan. Mengosongkan "Berulang" di form edit juga.
 - `tiap tanggal 31` jatuh di hari terakhir pada bulan yang lebih pendek.
 
-### Sub task
+### Subtugas
 
-- Tambahkan dari form edit: tulis di kolom "Sub task", lalu Enter. Tanggal, prioritas, dan tag dibaca seperti di Quick Add.
-  Sub task langsung tersimpan, juga jika form ditutup dengan Batal.
-- Task yang sudah ada dijadikan sub task lewat "Task induk" di form edit: ketik sebagian judul induknya, lalu Enter.
+- Tambahkan dari form edit: tulis di kolom "Subtugas", lalu Enter. Tanggal, prioritas, dan tag dibaca seperti di Quick Add.
+  Subtugas langsung tersimpan, juga jika form ditutup dengan Batal.
+- Tugas yang sudah ada dijadikan subtugas lewat "Tugas induk" di form edit: ketik sebagian judul induknya, lalu Enter.
   Proyeknya mengikuti induk, dan bisa diganti sebelum disimpan. Kosongkan kolomnya untuk melepas.
-- Sub task adalah task biasa di Notion, terhubung lewat property relasi `Parent task`. Satu tingkat saja.
-- Di Inbox, Menunggu, Semua, dan proyek, sub task tampil di bawah induknya. Di daftar lain, nama induknya tertulis di baris.
-- Menyelesaikan atau memindahkan induk di Picu ikut berlaku untuk sub task yang masih aktif. `⌘Z` mengembalikan semuanya.
-  Jika induk diselesaikan di Notion, sub task tetap aktif.
-- Task berulang berikutnya dibuat tanpa sub task.
+- Subtugas adalah tugas biasa di Notion, terhubung lewat property relasi `Parent task`. Satu tingkat saja.
+- Di Inbox, Menunggu, Semua, dan proyek, subtugas tampil di bawah induknya. Di daftar lain, nama induknya tertulis di baris.
+- Menyelesaikan atau memindahkan induk di Picu ikut berlaku untuk subtugas yang masih aktif. `⌘Z` mengembalikan semuanya.
+  Jika induk diselesaikan di Notion, subtugas tetap aktif.
+- Tugas berulang berikutnya dibuat tanpa subtugas.
 
 ## Todoist
 
-Picu bisa menampilkan task Hari ini di satu project Todoist, misalnya supaya bisa dicentang dari HP. Fitur ini mati
+Picu bisa menampilkan tugas Hari ini di satu project Todoist, misalnya supaya bisa dicentang dari HP. Fitur ini mati
 sejak awal. Untuk menyalakannya:
 
 1. Ambil token API di <https://app.todoist.com/app/settings/integrations>. Simpan dengan perintah di bagian
@@ -73,17 +80,17 @@ sejak awal. Untuk menyalakannya:
 
 Dari Picu ke Todoist:
 
-- Yang dikirim adalah isi Hari ini, termasuk yang terlambat: judul, catatan, tenggat, dan prioritas.
-  Sub task dan task berulang tampil sebagai task biasa.
-- Task yang selesai di Picu ikut selesai di Todoist. Task yang keluar dari Hari ini dihapus dari sana.
-- Item yang kamu beri sub task di Todoist tidak dihapus atau diselesaikan, karena sub task itu akan ikut terkena.
+- Yang dikirim adalah isi Hari ini, termasuk yang terlambat: judul, catatan, deadline, dan prioritas.
+  Subtugas dan tugas berulang tampil sebagai tugas biasa.
+- Tugas yang selesai di Picu ikut selesai di Todoist. Tugas yang keluar dari Hari ini dihapus dari sana.
+- Item yang kamu beri subtugas di Todoist tidak dihapus atau diselesaikan, karena subtugas itu akan ikut terkena.
   Alasannya tampil di status.
 
 Dari Todoist ke Picu:
 
-- Hanya centang yang dibaca, paling lama 1 menit kemudian selama Picu berjalan. Task selesai di Picu, lalu di Notion.
-- Perubahan judul, tanggal, atau prioritas di Todoist diabaikan, begitu juga task yang dibuat langsung di sana.
-- Menghapus item di Todoist tidak menyelesaikan task-nya. Item itu baru dikirim lagi besok, jika masih masuk Hari ini.
+- Hanya centang yang dibaca, paling lama 1 menit kemudian selama Picu berjalan. Tugas selesai di Picu, lalu di Notion.
+- Perubahan judul, tanggal, atau prioritas di Todoist diabaikan, begitu juga tugas yang dibuat langsung di sana.
+- Menghapus item di Todoist tidak menyelesaikan tugasnya. Item itu baru dikirim lagi besok, jika masih masuk Hari ini.
 
 Saat dimatikan, item yang sudah ada di Todoist dibiarkan. Gangguan Todoist tidak memengaruhi sinkronisasi Notion;
 statusnya punya baris sendiri di kiri bawah.
@@ -96,25 +103,25 @@ Nama project bisa diganti di `config.json` saat Picu tertutup:
 
 ## Calendar
 
-Picu bisa menulis semua task bertanggal ke satu kalender di aplikasi Calendar. macOS meneruskannya ke akun kalender itu,
-jadi task tampil juga di iPhone dan iPad. Fitur ini mati sejak awal. Untuk menyalakannya:
+Picu bisa menulis semua tugas bertanggal ke satu kalender di aplikasi Calendar. macOS meneruskannya ke akun kalender itu,
+jadi tugas tampil juga di iPhone dan iPad. Fitur ini mati sejak awal. Untuk menyalakannya:
 
-1. Buat kalender baru bernama "Picu", misalnya di Google Calendar. Jangan dibagikan: judul task akan terbaca di sana.
+1. Buat kalender baru bernama "Picu", misalnya di Google Calendar. Jangan dibagikan: judul tugas akan terbaca di sana.
 2. Pastikan kalender itu tampil di aplikasi Calendar di Mac. Jika belum, aktifkan akunnya di System Settings > Internet
    Accounts.
-3. Nyalakan Calendar di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim task ke Calendar". Pilih **Allow Full Access** saat
+3. Nyalakan Calendar di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim tugas ke Calendar". Pilih **Allow Full Access** saat
    macOS bertanya.
 
 Yang tampil:
 
-- Task tanpa jam menjadi acara seharian. Task berjam menjadi blok sesuai durasinya, atau 30 menit jika tidak ada jam selesai.
-- Task yang selesai diberi awalan ☁️ dan tetap di tanggalnya. Task yang sudah selesai sebelum punya acara tidak ditulis.
-- Task berulang hanya tampil untuk kejadian berikutnya.
-- Acara baru dibuat untuk task dari 1 tahun lalu sampai 2 tahun ke depan.
+- Tugas tanpa jam menjadi acara seharian. Tugas berjam menjadi blok sesuai durasinya, atau 30 menit jika tidak ada jam selesai.
+- Tugas yang selesai diberi awalan ☁️ dan tetap di tanggalnya. Tugas yang sudah selesai sebelum punya acara tidak ditulis.
+- Tugas berulang hanya tampil untuk kejadian berikutnya.
+- Acara baru dibuat untuk tugas dari 1 tahun lalu sampai 2 tahun ke depan.
 
 Arahnya hanya dari Picu ke Calendar:
 
-- Mengganti judul, menggeser, atau menghapus acara tidak mengubah task. Picu mengembalikannya, paling lama 15 menit setelah
+- Mengganti judul, menggeser, atau menghapus acara tidak mengubah tugas. Picu mengembalikannya, paling lama 15 menit setelah
   perubahan itu sampai di Mac.
 - Acara lain, juga yang kamu buat sendiri di kalender "Picu", tidak disentuh. Picu mengenali acaranya dari baris
   `picu-id` di catatan acara, jadi jangan hapus baris itu.
@@ -167,10 +174,10 @@ Buka otomatis saat login: Pengaturan (`⌘,`), "Buka Picu saat login". Picu akan
 | Token Todoist | Keychain login, item `picu-todoist` |
 | Buka saat login | `~/Library/LaunchAgents/id.picu.desktop.login.plist` |
 
-Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status di kiri bawah "Tersinkron": semua task ditarik ulang dari Notion.
+Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status Notion di kiri bawah "Terhubung": semua tugas ditarik ulang dari Notion.
 Perubahan yang masih "menunggu" hanya ada di berkas itu.
 
-Catatan tentang item mana milik task mana di Todoist juga hanya ada di sana. Jika `picu.db` dihapus, atau diganti
+Catatan tentang item mana milik tugas mana di Todoist juga hanya ada di sana. Jika `picu.db` dihapus, atau diganti
 cadangan lama, item di Todoist bisa ganda. Hapus dulu isi project "Picu" di Todoist sebelum menyalakannya lagi.
 
 Membuat cadangan baru kedua database (hanya membaca Notion; isi page di bawah property tidak ikut):
@@ -222,9 +229,9 @@ Batas keamanannya: Picu membaca token lewat program `security` bawaan macOS, seh
 sebagai pengguna Mac ini juga bisa memintanya. Item yang hanya bisa dibaca Picu butuh sertifikat Apple Developer;
 tanpa itu, macOS menanyakan izin ulang setelah setiap build.
 
-## Menambah task dari iPhone
+## Menambah tugas dari iPhone
 
-Aplikasi Shortcuts bisa mengirim task langsung ke Notion. Picu menariknya paling lama 5 menit kemudian, atau
+Aplikasi Shortcuts bisa mengirim tugas langsung ke Notion. Picu menariknya paling lama 5 menit kemudian, atau
 begitu jendelanya dibuka.
 
 **Risiko:** token tersimpan sebagai teks biasa di dalam shortcut. Siapa pun yang bisa membuka shortcut itu, atau
@@ -236,7 +243,7 @@ menerima salinannya, bisa membaca dan mengubah semua yang boleh diakses token. K
 
 Langkahnya di Shortcuts:
 
-1. **Ask for Input**, tipe Text, pertanyaan "Task baru".
+1. **Ask for Input**, tipe Text, pertanyaan "Tugas baru".
 2. **Get Contents of URL** dengan URL `https://api.notion.com/v1/pages`, Method **POST**.
 3. Headers: `Authorization` = `Bearer TOKEN_IPHONE`, `Notion-Version` = `2026-12-01`.
 4. Request Body **File**, isinya aksi **Text** berikut. Ganti `ID_TASK_TRACKER` dengan data source ID (nilai `tasks` di
@@ -253,7 +260,7 @@ Langkahnya di Shortcuts:
 5. Tambahkan header `Content-Type` = `application/json`.
 
 Judul yang memuat tanda kutip ganda akan merusak JSON ini. Hindari, atau susun body lewat pilihan **JSON** di
-Shortcuts. Task masuk ke Inbox dengan status Not started; teksnya tidak dibaca parser Picu.
+Shortcuts. Tugas masuk ke Inbox dengan status Not started; teksnya tidak dibaca parser Picu.
 
 ## Jika ada masalah
 
