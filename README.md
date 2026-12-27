@@ -27,30 +27,60 @@ Semua data di gambar fiktif.
 | `⌘7` dan `⌘8` | Semua area, semua proyek |
 | `C` | Ganti antara daftar dan kalender |
 | `⌘K` | Semua perintah |
-| `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Calendar, Todoist |
+| `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Google Calendar, Todoist |
 | `⌘Z` | Urungkan |
 | `⌘O` | Buka page di Notion |
 | `⌘/` | Daftar semua pintasan, juga ada di menu Help |
 
 Panduan singkatnya ada di menu Help, "Tutorial".
 
-Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, proyek, atau tag), lalu diurutkan. Filter
-kembali kosong saat pindah daftar. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang bertanggal.
+### Daftar dan kalender
+
+- Warna kotak centang menunjukkan prioritas: merah Tinggi, kuning Sedang, biru Rendah. Tanggal merah berarti terlambat,
+  hijau berarti hari ini.
+- Arahkan kursor ke tugas untuk tombol edit, jadwal ulang, pindah proyek, dan buka di Notion. Klik dua kali juga membuka
+  form edit.
+- Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, proyek, atau tag), lalu diurutkan.
+  Filter kembali kosong saat pindah daftar.
+- `C` mengganti daftar menjadi kalender. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang
+  bertanggal. Tombol "tanpa tanggal" membuka tugas yang tidak muncul di kisi.
 
 <img src="docs/calendar.png" width="980" alt="Tampilan kalender: tugas Desember dalam kisi bulan, yang terlambat berwarna merah lembut">
+
+### Area dan proyek
+
+Klik judul "Area" atau "Proyek" di sidebar untuk membuka halamannya. Panah di sebelahnya menutup daftarnya di sidebar.
+Warna area sama di sidebar, di halaman Area, dan di baris tugas.
+
+<img src="docs/areas.png" width="980" alt="Halaman Area: satu kartu berwarna per area, dengan jumlah tugas aktifnya">
 
 Halaman Proyek mengelompokkan proyek menurut kategorinya di Notion. Progres adalah jumlah tugas yang sudah selesai dari
 seluruh tugas proyek itu, termasuk yang berstatus `Delegate` dan `Decluter`.
 
 <img src="docs/projects.png" width="980" alt="Halaman Proyek: proyek per kategori, dengan bilah progres dan deadline">
 
-Contoh Quick Add: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
+### Quick Add
+
+Contoh: `Kirim nilai UTS besok jam 14 #akademik p1`, `Laporan tiap tanggal 5 @reporting`.
 Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke judul.
 
 <img src="docs/add-task.png" width="980" alt="Menulis tugas: besok, jam 14, #akademik, dan p1 disorot, dengan hasil bacaannya di bawah kolom">
 
 - `jam 2` berarti 02.00; tulis `jam 2 siang` untuk 14.00.
 - `senin depan` berarti Senin di minggu kalender berikutnya.
+
+### Status koneksi
+
+Notion, Todoist, dan Google Calendar punya baris sendiri di kiri bawah. Klik untuk melihat rinciannya, atau untuk membuka
+Pengaturan jika masih nonaktif.
+
+| Status | Artinya |
+| :--- | :--- |
+| Terhubung | Semua perubahan sudah terkirim |
+| Menyinkronkan, atau "3 menunggu" | Sedang dikirim, atau masih antre |
+| Offline | Tidak ada koneksi. Picu tetap bisa dipakai, perubahan dikirim nanti |
+| Gagal | Ada yang perlu diperiksa. Alasannya ada di rincian |
+| Nonaktif | Belum dinyalakan di Pengaturan |
 
 ### Tugas berulang
 
@@ -115,8 +145,8 @@ jadi tugas tampil juga di iPhone dan iPad. Fitur ini mati sejak awal. Untuk meny
 1. Buat kalender baru bernama "Picu", misalnya di Google Calendar. Jangan dibagikan: judul tugas akan terbaca di sana.
 2. Pastikan kalender itu tampil di aplikasi Calendar di Mac. Jika belum, aktifkan akunnya di System Settings > Internet
    Accounts.
-3. Nyalakan Calendar di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim tugas ke Calendar". Pilih **Allow Full Access** saat
-   macOS bertanya.
+3. Nyalakan Google Calendar di Pengaturan (`⌘,`), atau lewat `⌘K`, "Kirim tugas ke Calendar". Pilih **Allow Full
+   Access** saat macOS bertanya.
 
 Yang tampil:
 
@@ -131,7 +161,7 @@ Arahnya hanya dari Picu ke Calendar:
   perubahan itu sampai di Mac.
 - Acara lain, juga yang kamu buat sendiri di kalender "Picu", tidak disentuh. Picu mengenali acaranya dari baris
   `picu-id` di catatan acara, jadi jangan hapus baris itu.
-- Mac harus menyala dan Picu berjalan. Status "Tersinkron" berarti sudah tertulis di Mac ini, bukan sudah sampai di iPhone.
+- Mac harus menyala dan Picu berjalan. Status "Terhubung" berarti sudah tertulis di Mac ini, bukan sudah sampai di iPhone.
 
 Saat dimatikan, acara yang sudah ada dibiarkan. Nama kalender bisa diganti di `config.json` saat Picu tertutup:
 
@@ -270,8 +300,8 @@ Shortcuts. Tugas masuk ke Inbox dengan status Not started; teksnya tidak dibaca 
 
 ## Jika ada masalah
 
-Status sinkronisasi ada di kiri bawah jendela, satu baris untuk Notion, dan masing-masing satu untuk Todoist
-dan Calendar jika aktif. Klik untuk melihat alasan kegagalan, mencoba lagi, dan membaca catatan konflik (nilai Notion yang tertimpa perubahanmu).
+Klik baris [status](#status-koneksi) di kiri bawah untuk melihat alasan kegagalan, mencoba lagi, dan membaca catatan
+konflik (nilai Notion yang tertimpa perubahanmu).
 
 Jika project di Todoist dihapus atau diarsipkan, kiriman ke sana berhenti sampai kamu memilih "Coba lagi". Picu lalu
 memakai project dengan nama itu jika ada, atau membuatnya lagi.
