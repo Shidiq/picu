@@ -76,8 +76,8 @@ Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke
 
 ### Status koneksi
 
-Notion, Todoist, dan Google Calendar punya baris sendiri di kiri bawah. Klik untuk melihat rinciannya, atau untuk membuka
-Pengaturan jika masih nonaktif.
+Notion punya baris sendiri di kiri bawah, begitu juga Todoist dan Google Calendar jika dinyalakan di Pengaturan (`⌘,`).
+Klik untuk melihat rinciannya.
 
 | Status | Artinya |
 | :--- | :--- |
@@ -85,7 +85,6 @@ Pengaturan jika masih nonaktif.
 | Menyinkronkan, atau "3 menunggu" | Sedang dikirim, atau masih antre |
 | Offline | Tidak ada koneksi. Picu tetap bisa dipakai, perubahan dikirim nanti |
 | Gagal | Ada yang perlu diperiksa. Alasannya ada di rincian |
-| Nonaktif | Belum dinyalakan di Pengaturan |
 
 ### Tugas berulang
 

@@ -72,10 +72,8 @@
   const isOpen = (project: Project) => view.kind === 'project' && view.arg === project.id
 
   /** The state in a word or two; the reason is in the tooltip and in the details. */
-  function word(status: Status | null): string {
-    switch (status?.state) {
-      case undefined:
-        return 'Nonaktif'
+  function word(status: Status): string {
+    switch (status.state) {
       case 'synced':
         return 'Terhubung'
       case 'pending':
@@ -118,15 +116,15 @@
   {/each}
 {/snippet}
 
-{#snippet service(name: string, status: Status | null)}
+{#snippet service(name: string, status: Status)}
   <button
     class="service"
-    title={status?.state === 'failed' ? status.reason : status ? 'Lihat status sinkronisasi' : 'Aktifkan di Pengaturan'}
-    onclick={() => (status ? onstatus() : ondialog('settings'))}
+    title={status.state === 'failed' ? status.reason : 'Lihat status sinkronisasi'}
+    onclick={onstatus}
   >
     <span class="name">{name}</span>
     <span class="state">{word(status)}</span>
-    <span class="dot {status?.state ?? 'off'}"></span>
+    <span class="dot {status.state}"></span>
   </button>
 {/snippet}
 
@@ -156,8 +154,9 @@
   </nav>
   <section aria-label="Aplikasi terhubung">
     {@render service('Notion', status)}
-    {@render service('Todoist', mirror)}
-    {@render service('Google Calendar', agenda)}
+    <!-- Only what is switched on. The switches are in the settings. -->
+    {#if mirror}{@render service('Todoist', mirror)}{/if}
+    {#if agenda}{@render service('Google Calendar', agenda)}{/if}
     <div class="tools">
       <button class="icon-button" aria-label="Pengaturan" title="Pengaturan  ⌘," onclick={() => ondialog('settings')}>
         <Icon name="settings" />
@@ -391,15 +390,10 @@
     width: 8px;
     height: 8px;
     margin: 0 1px;
-    border: 1.5px solid currentColor;
+    background: currentColor;
     border-radius: 50%;
   }
 
-  .dot:not(.off) {
-    background: currentColor;
-  }
-
-  .off,
   .offline {
     color: var(--muted);
   }
@@ -428,13 +422,6 @@
       gap: 5px;
       padding: 0 6px;
       font-size: 12px;
-    }
-  }
-
-  /* Leaves room for the lists in a very low window. */
-  @media (max-height: 480px) {
-    .service:has(.off) {
-      display: none;
     }
   }
 </style>
