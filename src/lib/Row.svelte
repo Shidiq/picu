@@ -288,13 +288,20 @@
   .card {
     align-items: flex-start;
     padding: 8px 10px;
-    background: var(--sheet);
     border-color: var(--line);
   }
 
-  /* The usual tint is the color of the column. */
-  .card:hover:not(.current) {
+  /* Also under the pointer, where the usual tint is the color of the column. The current card keeps its own. */
+  .card:not(.current) {
     background: var(--sheet);
+  }
+
+  .card:hover:not(.current) {
+    border-color: var(--edge-line);
+  }
+
+  /* On a card the tint alone is too faint in the dark, and the keys act on this one wherever the focus is. */
+  .card.current {
     border-color: var(--select-line);
   }
 
