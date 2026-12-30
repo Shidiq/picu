@@ -126,6 +126,8 @@ Offerings. Fitur ini mati sejak awal. Untuk menyalakannya:
 
 Selesai mengajar: `⌘9`, `X`, tulis catatan, `Enter`. Pertemuan yang baru selesai sudah terpilih saat halaman dibuka.
 
+<img src="docs/lectures.png" width="980" alt="Halaman Kuliah: dua pertemuan yang belum dicatat di atas, lalu pertemuan pekan ini per hari dengan catatan dan label mata kuliah berwarna">
+
 | Tombol | Fungsi |
 | :--- | :--- |
 | `↑` `↓` atau `J` `K` | Berpindah |
