@@ -7,6 +7,8 @@
   import Editor from './lib/Editor.svelte'
   import Icon, { type IconName } from './lib/Icon.svelte'
   import Keys from './lib/Keys.svelte'
+  import LectureEditor from './lib/LectureEditor.svelte'
+  import Lectures from './lib/Lectures.svelte'
   import Month from './lib/Month.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Projects from './lib/Projects.svelte'
@@ -20,6 +22,8 @@
     calendar,
     call,
     follow,
+    HELD,
+    lectures,
     loginItem,
     native,
     openInNotion,
@@ -29,6 +33,8 @@
     type Command,
     type Completed,
     type Details as SyncDetails,
+    type Lecture,
+    type LecturePage,
     type Page,
     type Parsed,
     type Project,
@@ -45,11 +51,12 @@
     | { kind: 'date'; tasks: Task[] }
     | { kind: 'project'; task: Task }
     | { kind: 'edit'; task: Task }
+    | { kind: 'lecture'; lecture: Lecture }
     | { kind: 'details'; details: SyncDetails }
     | { kind: 'shortcut' }
     | { kind: 'settings' | 'tutorial' | 'keys' }
 
-  const isTasks = (page: Page): page is View => page.kind !== 'areas' && page.kind !== 'projects'
+  const isTasks = (page: Page): page is View => page.kind !== 'areas' && page.kind !== 'projects' && page.kind !== 'lectures'
 
   const VIEWS = [
     { kind: 'inbox', name: 'Inbox' },
@@ -95,6 +102,14 @@
   let mirror = $state.raw<Status | null>(null)
   /** Null while tasks are not sent to Calendar. */
   let agenda = $state.raw<Status | null>(null)
+  /** Null while the lectures are off. */
+  let kuliah = $state.raw<Status | null>(null)
+  /** Why they could not be switched on. */
+  let kuliahError = $state('')
+  /** The week of lectures that is open. */
+  let lessons = $state.raw<LecturePage | null>(null)
+  /** Colors of the courses, by ID. */
+  let courseHues = $state.raw<Record<string, number>>({})
   let dialog = $state.raw<Dialog | null>(null)
   let toast = $state.raw<{ text: string; undo: boolean; error: boolean } | null>(null)
   let currentId = $state<string | null>(null)
@@ -106,6 +121,7 @@
   let top = $state(56)
   let list = $state<HTMLElement>()
   let composer = $state<Composer>()
+  let lessonsPanel = $state<Lectures>()
   let panel: SidebarPanel
   let beforeSearch: Page = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
@@ -126,14 +142,15 @@
     if (view.kind === 'projects') return 'project'
     return isArea ? 'area' : view.kind
   })
-  /** The projects or areas of an overview, null in a task list. */
-  const overview = $derived(isTasks(view) ? null : listed(side?.projects ?? [], view.kind === 'areas'))
+  /** The projects or areas of an overview, null everywhere else. */
+  const overview = $derived(isTasks(view) || view.kind === 'lectures' ? null : listed(side?.projects ?? [], view.kind === 'areas'))
   const heading = $derived.by(() => {
     if (wide) return 'Kalender'
     if (view.kind === 'project') return projects.get(view.arg)?.name ?? 'Proyek'
     if (view.kind === 'search') return 'Pencarian'
     if (view.kind === 'areas') return 'Area'
     if (view.kind === 'projects') return 'Proyek'
+    if (view.kind === 'lectures') return 'Kuliah'
     return VIEWS.find((v) => v.kind === view.kind)?.name
   })
 
@@ -177,6 +194,11 @@
 
   const summary = $derived.by(() => {
     if (overview) return `${overview.length} ${view.kind === 'areas' ? 'area' : 'proyek'} aktif`
+    if (view.kind === 'lectures') {
+      if (!lessons?.ready) return ''
+      const late = lessons.overdue.length
+      return `${lessons.courses.length} mata kuliah aktif${late ? ` • ${late} belum dicatat` : ''}`
+    }
     const count = arranged.length
     if (count !== all.length) return `${count} dari ${all.length} tugas`
     if (layout === 'calendar') return `${rows.length} tugas bertanggal`
@@ -216,8 +238,9 @@
     const next = target
     const dated = next.layout === 'calendar' && (next.view.kind === 'today' || next.view.kind === 'upcoming')
     try {
-      const [newRows, newSide] = await Promise.all([
+      const [newRows, newLessons, newSide] = await Promise.all([
         isTasks(next.view) ? call<Task[]>({ cmd: 'view', view: dated ? { kind: 'all' } : next.view }) : [],
+        next.view.kind === 'lectures' ? call<LecturePage>({ cmd: 'lectures', week: next.view.week }) : null,
         call<Sidebar>({ cmd: 'sidebar' }),
       ])
       if (request !== latest) return
@@ -232,26 +255,40 @@
       view = next.view
       layout = next.layout
       all = newRows
+      if (newLessons) {
+        const { courses, overdue, days, open } = newLessons
+        const shown = [...overdue, ...days.flatMap((d) => d.rows), ...open.overdue, ...open.ahead, ...open.undated]
+        courseHues = tint('course-hues', [...courses.map((c) => c.id), ...shown.flatMap((r) => r.offering ?? [])])
+      }
+      lessons = newLessons
       side = { ...newSide, projects: colored(newSide.projects) }
       broken = ''
       if (moved && layout === 'calendar') turn(newSide.today.slice(0, 7))
       keepCurrent(position)
       await tick()
-      if (!dialog && (document.activeElement === document.body || list?.contains(document.activeElement))) {
+      const field = document.activeElement
+      // A note that is being written keeps the focus.
+      if (!dialog && !(field instanceof HTMLTextAreaElement) && (field === document.body || list?.contains(field))) {
         focusRow(reveal)
       }
       if (request === latest) reveal = false
     } catch (error) {
+      // Otherwise every later refresh would ask for the page that cannot be opened.
+      if (request === latest) target = { view, layout }
       if (side) say(String(error), { error: true })
       else broken = String(error)
     }
   }
 
-  /** Areas keep their color between starts. */
+  /** A color for every ID, the same as last time. */
+  function tint(key: string, ids: string[]): Record<string, number> {
+    const chosen = hues(ids, JSON.parse(localStorage.getItem(key) ?? '{}'))
+    localStorage.setItem(key, JSON.stringify(chosen))
+    return chosen
+  }
+
   function colored(projects: Project[]): Project[] {
-    const areas = projects.filter((p) => p.area).map((p) => p.id)
-    const chosen = hues(areas, JSON.parse(localStorage.getItem('hues') ?? '{}'))
-    localStorage.setItem('hues', JSON.stringify(chosen))
+    const chosen = tint('hues', projects.filter((p) => p.area).map((p) => p.id))
     return projects.map((p) => (p.area ? { ...p, hue: chosen[p.id] } : p))
   }
 
@@ -410,6 +447,7 @@
     try {
       const label = await call<string | null>({ cmd: 'undo' })
       say(label ? `Diurungkan. ${label}` : 'Tidak ada yang bisa diurungkan')
+      lessonsPanel?.undone()
     } catch (error) {
       say(String(error), { error: true })
     }
@@ -419,6 +457,25 @@
   function open(task: Task) {
     if (task.url) openInNotion(task.url).catch((error) => say(String(error), { error: true }))
     else say('Tugas ini belum terkirim ke Notion')
+  }
+
+  function openLecture(url: string | null) {
+    if (url) openInNotion(url).catch((error) => say(String(error), { error: true }))
+  }
+
+  async function assign(lecture: Lecture) {
+    adding = true
+    await tick()
+    composer?.begin(lecture.task, lecture.id)
+  }
+
+  /** A reminder was clicked. */
+  async function showLecture(id: string) {
+    // An edit form may hold unsaved changes.
+    if (dialog?.kind === 'edit' || dialog?.kind === 'lecture') return
+    dialog = null
+    await show({ kind: 'lectures', week: 0 })
+    lessonsPanel?.pick(id)
   }
 
   function startAdding() {
@@ -431,8 +488,11 @@
     tick().then(() => focusRow())
   }
 
-  function added({ title, place }: Added) {
-    say(`Ditambahkan ke ${place}: ${title}`, { undo: true })
+  function added({ title, place, warning }: Added, assigned: boolean) {
+    if (warning) say(`Tugas tersimpan di ${place}, tetapi Ada Tugas tidak tercentang: ${warning}`, { error: true })
+    else say(`Ditambahkan ke ${place}: ${title}`, { undo: true })
+    // One lecture, one task: back to the page it came from.
+    if (assigned) stopAdding()
     load()
   }
 
@@ -471,6 +531,26 @@
     }
   }
 
+  async function toggleLectures() {
+    try {
+      kuliah = await lectures(!kuliah)
+      kuliahError = ''
+      say(
+        kuliah
+          ? 'Halaman Kuliah aktif. Buka dengan ⌘9'
+          : 'Halaman Kuliah dimatikan. Catatan yang belum terkirim tetap tersimpan di Mac ini',
+      )
+      if (!kuliah) leaveLectures()
+    } catch (error) {
+      kuliahError = String(error)
+      say(kuliahError, { error: true })
+    }
+  }
+
+  function leaveLectures() {
+    if (view.kind === 'lectures' || target.view.kind === 'lectures') show({ kind: 'today' })
+  }
+
   async function showDetails() {
     dialog = { kind: 'details', details: await call<SyncDetails>({ cmd: 'details' }) }
   }
@@ -483,7 +563,7 @@
 
   function showDialog(kind: 'settings' | 'tutorial' | 'keys') {
     // The edit form may hold unsaved changes.
-    if (dialog?.kind !== 'edit') dialog = { kind }
+    if (dialog?.kind !== 'edit' && dialog?.kind !== 'lecture') dialog = { kind }
   }
 
   function dateOptions(tasks: Task[]): Option[] {
@@ -535,12 +615,32 @@
           { label: 'Buka tugas ini di Notion', hint: '⌘O', run: () => open(task) },
         ]
       : []
+    const lecture = view.kind === 'lectures' ? lessonsPanel?.selected() : undefined
+    const onLecture: Option[] = lecture
+      ? [
+          {
+            label: lecture.status === HELD ? 'Kembalikan pertemuan ini ke Terjadwal' : 'Tandai pertemuan ini Terlaksana',
+            hint: 'X',
+            run: () => lessonsPanel?.mark(lecture),
+          },
+          { label: 'Edit pertemuan ini', hint: 'E', run: () => (dialog = { kind: 'lecture', lecture }) },
+          { label: 'Buat tugas dari pertemuan ini', hint: 'G', run: () => void assign(lecture) },
+          { label: 'Buka pertemuan ini di Notion', hint: '⌘O', run: () => openLecture(lecture.url) },
+        ]
+      : []
     return [
       { label: 'Tambah tugas', hint: 'A', run: startAdding },
       ...VIEWS.map((v) => ({ label: `Buka ${v.name}`, run: () => void show({ kind: v.kind }) })),
       { label: 'Buka semua area', hint: '⌘7', run: () => void show({ kind: 'areas' }) },
       { label: 'Buka semua proyek', hint: '⌘8', run: () => void show({ kind: 'projects' }) },
+      ...(kuliah
+        ? [
+            { label: 'Buka Kuliah', hint: '⌘9', run: () => void show({ kind: 'lectures', week: 0 }) },
+            { label: 'Buka pertemuan yang belum terlaksana', run: () => void show({ kind: 'lectures', week: 0, tab: 'open' }) },
+          ]
+        : []),
       ...onTask,
+      ...onLecture,
       ...(overdue.length
         ? [{ label: 'Jadwalkan ulang semua yang terlambat', hint: '⇧T', run: () => (dialog = { kind: 'date', tasks: overdue }) }]
         : []),
@@ -561,6 +661,7 @@
         ? [
             { label: 'Kirim Hari ini ke Todoist', hint: mirror ? 'aktif' : 'nonaktif', run: toggleTodoist },
             { label: 'Kirim tugas ke Calendar', hint: agenda ? 'aktif' : 'nonaktif', run: toggleCalendar },
+            { label: 'Halaman Kuliah', hint: kuliah ? 'aktif' : 'nonaktif', run: toggleLectures },
           ]
         : []),
       { label: 'Tutorial', run: () => showDialog('tutorial') },
@@ -587,13 +688,21 @@
       else if (VIEWS[Number(event.key) - 1]) show({ kind: VIEWS[Number(event.key) - 1]!.kind })
       else if (event.key === '7') show({ kind: 'areas' })
       else if (event.key === '8') show({ kind: 'projects' })
+      else if (event.key === '9' && kuliah) show({ kind: 'lectures', week: 0 })
       else if (event.key === 'z' && !native) undoFocused() // the app menu handles it natively
+      else if (event.key === 'o' && view.kind === 'lectures') openLecture(lessonsPanel?.selected()?.url ?? null)
       else if (event.key === 'o' && current) open(current)
       else return
       event.preventDefault()
       return
     }
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return
+
+    if (view.kind === 'lectures') {
+      if (lessonsPanel?.key(event)) return event.preventDefault()
+      // The other keys act on tasks, and there are none here.
+      if (!['/', 'a', 'Escape'].includes(event.key)) return
+    }
 
     const task = current
     const onButton = event.target instanceof HTMLButtonElement
@@ -618,7 +727,7 @@
         startAdding()
         break
       case 'c':
-        if (!overview) arrangeAs(nextLayout.kind)
+        if (isTasks(view)) arrangeAs(nextLayout.kind)
         break
       case 'T':
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
@@ -686,6 +795,11 @@
     (next) => (status = next),
     (next) => (mirror = next),
     (next) => (agenda = next),
+    (next) => {
+      kuliah = next
+      if (!next) leaveLectures()
+    },
+    showLecture,
     refresh,
     undoFocused,
     showDialog,
@@ -726,6 +840,7 @@
     {status}
     {mirror}
     {agenda}
+    {kuliah}
     onshow={show}
     {onsearch}
     {onsearchkey}
@@ -743,8 +858,8 @@
           <Icon name="add" /><span>Tambah tugas</span><kbd>A</kbd>
         </button>
       </header>
-      <div class={['tools', { overview }]}>
-        {#if !overview}<Toolbar
+      <div class={['tools', { overview: !isTasks(view) }]}>
+        {#if isTasks(view)}<Toolbar
           tasks={all}
           {filter}
           {sort}
@@ -784,6 +899,25 @@
         <Areas areas={overview ?? []} onopen={(id) => show({ kind: 'project', arg: id })} />
       {:else if view.kind === 'projects'}
         <Projects projects={overview ?? []} {today} onopen={(id) => show({ kind: 'project', arg: id })} />
+      {:else if view.kind === 'lectures'}
+        {#if lessons}
+          {#key `${view.week} ${view.tab}`}
+            <Lectures
+              bind:this={lessonsPanel}
+              page={lessons}
+              hues={courseHues}
+              week={view.week}
+              tab={view.tab ?? 'week'}
+              status={kuliah}
+              ontab={(tab) => show({ kind: 'lectures', week: 0, tab })}
+              onweek={(week) => show({ kind: 'lectures', week })}
+              onrun={run}
+              onedit={(lecture) => (dialog = { kind: 'lecture', lecture })}
+              onassign={assign}
+              onopen={openLecture}
+            />
+          {/key}
+        {/if}
       {:else if layout === 'calendar'}
         <Month
           tasks={rows}
@@ -877,16 +1011,26 @@
     onchange={refresh}
     onclose={closeDialog}
   />
+{:else if dialog?.kind === 'lecture'}
+  <LectureEditor
+    lecture={dialog.lecture}
+    statuses={lessons?.statuses ?? []}
+    modes={lessons?.modes ?? []}
+    onsave={(command) => run(command, 'Pertemuan disimpan')}
+    onclose={closeDialog}
+  />
 {:else if dialog?.kind === 'details'}
   <Details
     details={dialog.details}
     {status}
     {mirror}
     {agenda}
+    {kuliah}
     {today}
     projects={side?.projects ?? []}
     onretry={() => run({ cmd: 'retry' }).then(closeDialog)}
     ondrop={(id) => run({ cmd: 'drop_failed', id }).then(showDetails)}
+    ondroplecture={(id) => run({ cmd: 'drop_lecture', id }).then(showDetails)}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'settings'}
@@ -894,17 +1038,20 @@
     {atLogin}
     {mirror}
     {agenda}
+    {kuliah}
+    {kuliahError}
     onlogin={toggleLogin}
     ontodoist={toggleTodoist}
     oncalendar={toggleCalendar}
+    onkuliah={toggleLectures}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'shortcut'}
   <Shortcut onsaved={(keys) => say(`Pintasan Quick Add: ${keys}`)} onclose={closeDialog} />
 {:else if dialog?.kind === 'tutorial'}
-  <Tutorial onclose={closeDialog} />
+  <Tutorial kuliah={kuliah !== null} onclose={closeDialog} />
 {:else if dialog?.kind === 'keys'}
-  <Keys onclose={closeDialog} />
+  <Keys kuliah={kuliah !== null} onclose={closeDialog} />
 {/if}
 
 <style>

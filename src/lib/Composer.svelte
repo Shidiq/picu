@@ -13,12 +13,15 @@
   }: {
     view: View
     today: string
-    onadded: (added: Added) => void
+    /** `assigned` if it came from a lecture. */
+    onadded: (added: Added, assigned: boolean) => void
     onclose: () => void
     onerror: (message: string) => void
   } = $props()
 
   let text = $state('')
+  /** The lecture the task comes from. */
+  let lecture: string | undefined
   let ignored = $state.raw<string[]>([])
   /** What the core made of `text`. Out of date while `of` differs from it. */
   let parsed = $state.raw<{ of: string; result: Parsed } | null>(null)
@@ -58,6 +61,16 @@
     if (text) read()
   }
 
+  /** Starts a task from a lecture. Its name is only text, whatever words are in it. */
+  export function begin(start: string, from: string) {
+    if (!text.trim() || lecture) {
+      text = start
+      ignored = [start]
+      lecture = from
+    }
+    tick().then(focus)
+  }
+
   async function read() {
     const of = text
     chosen = -1
@@ -79,6 +92,7 @@
   export function reset() {
     text = ''
     ignored = []
+    lecture = undefined
     parsed = null
     chosen = -1
     field.focus()
@@ -89,9 +103,10 @@
     if (saving || !text.trim()) return
     saving = true
     try {
-      const added = await call<Added>({ cmd: 'add', text, ignored, view })
+      const added = await call<Added>({ cmd: 'add', text, ignored, view, lecture })
+      const from = lecture
       reset()
-      onadded(added)
+      onadded(added, !!from)
     } catch (error) {
       onerror(String(error))
     } finally {

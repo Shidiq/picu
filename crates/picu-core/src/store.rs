@@ -93,6 +93,10 @@ pub enum StoreError {
     TooDeep,
     #[error("Tugas tidak ditemukan")]
     NoSuchTask,
+    #[error("Pertemuan tidak ditemukan")]
+    NoSuchLecture,
+    #[error("Halaman Kuliah tidak aktif")]
+    LecturesOff,
     #[error("Hanya tugas yang dibuat di aplikasi ini yang bisa dibatalkan")]
     NotCreatedHere,
     #[error("Database lokal dibuat oleh versi aplikasi yang lebih baru")]
@@ -178,27 +182,32 @@ pub(crate) fn now_ms() -> i64 {
     Utc::now().timestamp_millis()
 }
 
+/// Opens a database and brings it up to date.
+pub(crate) fn connect(path: &Path, migrations: &[&str]) -> Result<Connection> {
+    let mut conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.pragma_update(None, "journal_mode", "WAL")?;
+    // FULL plus fullfsync: a saved task survives power loss, not just a crash.
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    conn.pragma_update(None, "fullfsync", true)?;
+    conn.pragma_update(None, "foreign_keys", true)?;
+
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let pending = migrations.get(version as usize..).ok_or(StoreError::TooNew)?;
+    for sql in pending {
+        tx.execute_batch(sql)?;
+    }
+    if !pending.is_empty() {
+        tx.pragma_update(None, "user_version", migrations.len() as u32)?;
+    }
+    tx.commit()?;
+    Ok(conn)
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let mut conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        conn.pragma_update(None, "journal_mode", "WAL")?;
-        // FULL plus fullfsync: a saved task survives power loss, not just a crash.
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        conn.pragma_update(None, "fullfsync", true)?;
-        conn.pragma_update(None, "foreign_keys", true)?;
-
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let version: u32 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        let pending = MIGRATIONS.get(version as usize..).ok_or(StoreError::TooNew)?;
-        for sql in pending {
-            tx.execute_batch(sql)?;
-        }
-        if !pending.is_empty() {
-            tx.pragma_update(None, "user_version", MIGRATIONS.len() as u32)?;
-        }
-        tx.commit()?;
-        Ok(Store { conn })
+        Ok(Store { conn: connect(path, MIGRATIONS)? })
     }
 
     pub(crate) fn write<T>(&mut self, f: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
@@ -412,24 +421,7 @@ impl Store {
     }
 
     pub fn conflicts(&self) -> Result<Vec<Conflict>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT task_id, title, field, kept, overwritten, at FROM conflicts ORDER BY id DESC")?;
-        let rows = stmt.query_map([], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get(5)?))
-        })?;
-        rows.map(|row| {
-            let (task_id, title, field, kept, overwritten, at) = row?;
-            Ok(Conflict {
-                task_id,
-                title,
-                field,
-                kept: serde_json::from_str(&kept)?,
-                overwritten: serde_json::from_str(&overwritten)?,
-                at,
-            })
-        })
-        .collect()
+        conflicts(&self.conn, "task_id")
     }
 
     pub fn problems(&self) -> Result<Vec<Problem>> {
@@ -775,7 +767,28 @@ impl TaskRow {
     }
 }
 
-fn meta<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>> {
+/// The conflict log, newest first. `owner` is the column that says whose value it was.
+pub(crate) fn conflicts(conn: &Connection, owner: &str) -> Result<Vec<Conflict>> {
+    let sql = format!("SELECT {owner}, title, field, kept, overwritten, at FROM conflicts ORDER BY id DESC");
+    let mut stmt = conn.prepare(&sql)?;
+    let rows = stmt.query_map([], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get(5)?))
+    })?;
+    rows.map(|row| {
+        let (task_id, title, field, kept, overwritten, at) = row?;
+        Ok(Conflict {
+            task_id,
+            title,
+            field,
+            kept: serde_json::from_str(&kept)?,
+            overwritten: serde_json::from_str(&overwritten)?,
+            at,
+        })
+    })
+    .collect()
+}
+
+pub(crate) fn meta<T: DeserializeOwned>(conn: &Connection, key: &str) -> Result<Option<T>> {
     let json: Option<String> = conn
         .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
         .query_row([key], |r| r.get(0))

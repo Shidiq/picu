@@ -3,6 +3,7 @@
 pub mod app;
 pub mod calendar;
 pub mod keychain;
+pub mod lectures;
 pub mod model;
 pub mod notion;
 pub mod parser;

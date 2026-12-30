@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use chrono::{Local, NaiveDate, NaiveDateTime};
+use picu_core::lectures;
 use picu_core::{ApiError, Client, Config, Due, Engine, Fields, Store, SyncError, Task, Timing, View};
 
 const USAGE: &str = "\
@@ -16,6 +17,7 @@ picu due <id> <tanggal|none>
 picu rename <id> <judul>
 picu sync | reconcile | watch      sinkronisasi dengan Notion
 picu status | conflicts | retry
+picu lectures                      tarik kuliah ke lectures.db di sebelah database lokal
 
 <id> adalah 8 karakter yang tampil di daftar. Database lokal: $PICU_DB, bawaan dev/picu-test.db.
 Database Notion: $PICU_IDS, bawaan dev/test-ids.json. Selain database uji, hanya dibaca.";
@@ -99,6 +101,13 @@ async fn run(args: &[&str]) -> Res {
             }
         }
         ["retry"] => store.retry_failed()?,
+        ["lectures"] => {
+            let client = client("logs", "offerings")?;
+            let path = db_path().with_file_name("lectures.db");
+            let mut engine = lectures::Engine::open(&path, client, lectures::timing())?;
+            engine.pull().await?;
+            println!("{:?}", *engine.status().borrow());
+        }
         _ => return Err(USAGE.into()),
     }
     Ok(())
@@ -124,16 +133,20 @@ async fn sync(store: &Store) -> Res {
 }
 
 fn engine() -> Res<Engine> {
+    Ok(Engine::open(&db_path(), client("tasks", "projects")?, Timing::default())?)
+}
+
+/// For the two databases with these names in the file of IDs. Anything but the test databases is only read.
+fn client(rows: &str, related: &str) -> Res<Client> {
     let token = picu_core::keychain::token()?;
     let read =
         |path: &str| -> Res<serde_json::Value> { Ok(serde_json::from_str(&std::fs::read_to_string(path)?)?) };
     let test = read("dev/test-ids.json")?;
     let ids = std::env::var("PICU_IDS").map_or_else(|_| Ok(test.clone()), |path| read(&path))?;
     let id = |key: &str| ids[key].as_str().map(String::from).ok_or(format!("ID {key} tidak ada"));
-    let mut config = Config::new(token, id("tasks")?, id("projects")?);
+    let mut config = Config::new(token, id(rows)?, id(related)?);
     config.read_only = ids != test;
-    let client = Client::new(config)?;
-    Ok(Engine::open(&db_path(), client, Timing::default())?)
+    Ok(Client::new(config)?)
 }
 
 fn show(store: &Store, view: &View) -> Res {

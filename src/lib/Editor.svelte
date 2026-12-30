@@ -55,6 +55,7 @@
   let dialog: HTMLDialogElement
   let form: HTMLFormElement
   let dateField: HTMLInputElement
+  let timeField: HTMLInputElement
 
   // Options that are not in the schema stay selectable instead of vanishing.
   const withCurrent = (options: string[], current: string[]) => [
@@ -83,8 +84,10 @@
   }
 
   function clearDue() {
-    // A half-typed date is already empty to Svelte, so the field is cleared directly.
-    dateField.value = date = time = ''
+    date = time = ''
+    // Something half-typed is already empty to Svelte, so the fields are cleared directly. WebKit judges a field before it
+    // is empty and keeps calling it invalid, which stops the form from saving. The second time it looks again.
+    for (const field of [dateField, timeField, dateField, timeField]) field.value = ''
   }
 
   function save(event?: Event) {
@@ -170,8 +173,14 @@
     <div class="row" role="group" aria-labelledby="due-label">
       <div id="due-label">{@render name('calendar', 'Deadline')}</div>
       <div class="due">
-        <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
-        <input type="time" aria-label="Jam" bind:value={time} disabled={!date} />
+        <span class={{ empty: !date }}>
+          <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
+          <span class="nothing" aria-hidden="true">Tanpa deadline</span>
+        </span>
+        <span class={{ empty: !time }}>
+          <input type="time" aria-label="Jam" bind:this={timeField} bind:value={time} disabled={!date} />
+          <span class="nothing" aria-hidden="true">Tanpa jam</span>
+        </span>
         <button type="button" class="button" aria-label="Hapus deadline" onclick={clearDue}>Hapus</button>
       </div>
     </div>
@@ -264,8 +273,34 @@
     gap: 8px;
   }
 
-  .due > :disabled {
+  .due > span {
+    display: grid;
+  }
+
+  .due > span > * {
+    grid-area: 1 / 1;
+  }
+
+  .due > span:has(:disabled) {
     opacity: 0.5;
+  }
+
+  /* WebKit draws today and 12:30 in empty fields, which reads as a deadline that is not there. While a field is being
+     edited, or holds something half-typed, its own text must show. */
+  .nothing {
+    display: none;
+    align-self: center;
+    padding-left: 9px;
+    color: var(--muted-tint);
+    pointer-events: none;
+  }
+
+  .empty:not(:focus-within, :has(:invalid)) .nothing {
+    display: block;
+  }
+
+  .empty:not(:focus-within, :has(:invalid)) input::-webkit-datetime-edit {
+    opacity: 0;
   }
 
   .error {

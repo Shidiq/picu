@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use chrono::{DateTime, DurationRound, TimeDelta, Utc};
-use picu_core::{Client, Config, Engine, Store, Timing};
+use picu_core::{Client, Config, Engine, Store, Timing, lectures};
 use serde_json::{Value, json};
 use uuid::Uuid;
 use wiremock::matchers::any;
@@ -14,6 +14,32 @@ use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
 
 pub const TASKS: &str = "11111111-1111-1111-1111-111111111111";
 const PROJECTS: &str = "22222222-2222-2222-2222-222222222222";
+pub const LOGS: &str = "33333333-3333-3333-3333-333333333333";
+pub const OFFERINGS: &str = "44444444-4444-4444-4444-444444444444";
+const LOG_TYPES: [(&str, &str); 11] = [
+    ("Log", "title"),
+    ("Offering", "relation"),
+    ("Tanggal", "date"),
+    ("Pertemuan ke-", "number"),
+    ("Link Materi", "url"),
+    ("Status", "select"),
+    ("Done", "checkbox"),
+    ("Topik", "rich_text"),
+    ("Catatan Singkat", "rich_text"),
+    ("Mode", "select"),
+    ("Ada Tugas", "checkbox"),
+];
+const OFFERING_TYPES: [(&str, &str); 9] = [
+    ("Offering", "title"),
+    ("Kelas", "select"),
+    ("Status", "select"),
+    ("Jadwal", "rich_text"),
+    ("Ruang", "rich_text"),
+    ("Jumlah Mahasiswa", "number"),
+    ("Classroom", "url"),
+    ("Drive Semester", "url"),
+    ("Periode", "date"),
+];
 const TYPES: [(&str, &str); 11] = [
     ("Nama Task", "title"),
     ("Status", "status"),
@@ -52,6 +78,8 @@ pub struct State {
     pub page_size: usize,
     pub incomplete: bool,
     pub latency: Duration,
+    /// Data sources whose schema was changed in Notion.
+    pub schemas: BTreeMap<String, Value>,
 }
 
 impl State {
@@ -74,18 +102,22 @@ impl State {
         let page = self.pages.get_mut(id).unwrap();
         page["last_edited_time"] = now.into();
         for (name, value) in properties.as_object().unwrap() {
-            page["properties"][name] = stored(name, value);
+            page["properties"][name] = stored(value);
         }
     }
 
     pub fn add(&mut self, properties: Value) -> String {
+        self.add_to(TASKS, properties)
+    }
+
+    pub fn add_to(&mut self, source: &str, properties: Value) -> String {
         let id = Uuid::new_v4().to_string();
         let now = self.now();
         let mut props = json!({});
-        for (name, kind) in TYPES {
-            props[name] = json!({ "type": kind, kind: match kind {
+        for (name, kind) in types(source) {
+            props[name] = json!({ "type": kind, *kind: match *kind {
                 "checkbox" => json!(false),
-                "date" | "select" => Value::Null,
+                "date" | "select" | "number" | "url" => Value::Null,
                 "status" => json!({ "name": "Not started" }),
                 _ => json!([]),
             }});
@@ -95,14 +127,14 @@ impl State {
             json!({
                 "object": "page", "id": id, "url": format!("https://notion.test/{id}"),
                 "created_time": now, "last_edited_time": now, "in_trash": false, "is_archived": false,
-                "parent": { "type": "data_source_id", "data_source_id": TASKS }, "properties": props,
+                "parent": { "type": "data_source_id", "data_source_id": source }, "properties": props,
             }),
         );
         self.edit(&id, properties);
         id
     }
 
-    fn query(&self, body: &Value) -> Value {
+    fn query(&self, source: &str, body: &Value) -> Value {
         let filter = &body["filter"];
         let matches = |page: &Value| {
             let props = &page["properties"];
@@ -123,7 +155,7 @@ impl State {
             .iter()
             .map(|(id, page)| self.stale.get(id).unwrap_or(page))
             .filter(|p| !p.is_null() && p["in_trash"] == false && p["is_archived"] == false)
-            .filter(|p| p["parent"]["data_source_id"] == TASKS && matches(p))
+            .filter(|p| p["parent"]["data_source_id"] == source && matches(p))
             .cloned()
             .collect();
         rows.sort_by_key(|p| p["created_time"].to_string());
@@ -142,11 +174,13 @@ impl State {
         let (method, path) = line.split_once(' ').unwrap();
         let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
         match (method, parts.as_slice()) {
-            ("GET", ["data_sources", _]) => (200, schema()),
+            ("GET", ["data_sources", id]) => {
+                (200, self.schemas.get(*id).cloned().unwrap_or_else(|| schema(id)))
+            }
             ("POST", ["data_sources", id, "query"]) if *id == PROJECTS => {
                 (200, json!({ "results": [], "next_cursor": null }))
             }
-            ("POST", ["data_sources", _, "query"]) => (200, self.query(body)),
+            ("POST", ["data_sources", id, "query"]) => (200, self.query(id, body)),
             ("POST", ["pages"]) => {
                 let id = self.add(body["properties"].clone());
                 (200, self.pages[&id].clone())
@@ -168,8 +202,16 @@ impl State {
     }
 }
 
-fn stored(name: &str, value: &Value) -> Value {
-    let kind = TYPES.iter().find(|(n, _)| *n == name).unwrap().1;
+fn types(source: &str) -> &'static [(&'static str, &'static str)] {
+    match source {
+        LOGS => &LOG_TYPES,
+        OFFERINGS => &OFFERING_TYPES,
+        _ => &TYPES,
+    }
+}
+
+fn stored(value: &Value) -> Value {
+    let kind = value.as_object().unwrap().keys().find(|key| *key != "type").unwrap().as_str();
     let mut inner = value[kind].clone();
     if let ("title" | "rich_text", Some(items)) = (kind, inner.as_array_mut()) {
         for item in items {
@@ -179,11 +221,19 @@ fn stored(name: &str, value: &Value) -> Value {
     json!({ "type": kind, kind: inner })
 }
 
-fn schema() -> Value {
+pub fn schema(source: &str) -> Value {
     let options = |names: &[&str]| -> Value { names.iter().map(|n| json!({ "id": n, "name": n })).collect() };
     let mut props = json!({});
-    for (name, kind) in TYPES {
-        props[name] = json!({ "type": kind, kind: {} });
+    for (name, kind) in types(source) {
+        props[name] = json!({ "type": kind, *kind: {} });
+    }
+    if source == LOGS {
+        let statuses = ["Terjadwal", "Terlaksana", "Diganti", "Ditunda", "Libur", "Arsip"];
+        props["Status"]["select"]["options"] = options(&statuses);
+        props["Mode"]["select"]["options"] = options(&["Luring", "Daring", "Hybrid", "Asinkron"]);
+    }
+    if source == LOGS || source == OFFERINGS {
+        return json!({ "properties": props, "parent": { "database_id": "55555555-0000" } });
     }
     props["Prioritas"]["select"]["options"] = options(&["Tinggi", "Sedang", "Rendah"]);
     props["Tags"]["multi_select"]["options"] = options(&["meeting"]);
@@ -268,6 +318,10 @@ impl World {
         f(&mut self.responder.0.lock().unwrap())
     }
 
+    pub fn uri(&self) -> String {
+        self.server.uri()
+    }
+
     pub fn store(&self) -> Store {
         Store::open(&self.path).unwrap()
     }
@@ -282,6 +336,24 @@ impl World {
 
     pub fn read_only_engine(&self) -> Engine {
         self.engine_with(self.server.uri(), true)
+    }
+
+    pub fn lectures(&self) -> lectures::Lectures {
+        lectures::Lectures::open(&self.path.with_file_name("lectures.db")).unwrap()
+    }
+
+    pub fn lecture_engine(&self) -> lectures::Engine {
+        self.lecture_engine_at(self.server.uri(), false)
+    }
+
+    pub fn lecture_engine_at(&self, base_url: String, read_only: bool) -> lectures::Engine {
+        let mut config = Config::new("test-token".into(), LOGS.into(), OFFERINGS.into());
+        config.base_url = base_url;
+        config.read_only = read_only;
+        config.timeout = Duration::from_millis(250);
+        config.backoff = Duration::from_millis(20);
+        let path = self.path.with_file_name("lectures.db");
+        lectures::Engine::open(&path, Client::new(config).unwrap(), self.timing.clone()).unwrap()
     }
 
     fn engine_with(&self, base_url: String, read_only: bool) -> Engine {

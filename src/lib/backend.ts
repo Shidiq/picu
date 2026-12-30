@@ -5,8 +5,11 @@ export type View =
   | { kind: 'inbox' | 'today' | 'upcoming' | 'waiting' | 'all' | 'completed' }
   | { kind: 'project' | 'search'; arg: string }
 
-/** Everything the main window can show. The two overviews need no tasks. */
-export type Page = View | { kind: 'areas' | 'projects' }
+/** Everything the main window can show. Only views have tasks. `week` counts from the current one. */
+export type Page = View | { kind: 'areas' | 'projects' } | { kind: 'lectures'; week: number; tab?: LectureTab }
+
+/** Parts of the Kuliah page. The week is where it opens. */
+export type LectureTab = 'week' | 'open' | 'courses'
 
 export interface Task {
   id: string
@@ -48,6 +51,72 @@ export interface Project {
   hue?: number
 }
 
+/** The `Status` of a lecture that took place. */
+export const HELD = 'Terlaksana'
+
+export interface Lecture {
+  id: string
+  url: string | null
+  /** As in Notion, possibly empty. */
+  title: string
+  course: string
+  /** ID of the course. */
+  offering: string | null
+  number: number | null
+  date: string | null
+  time: string | null
+  end_time: string | null
+  /** Last day of a range. */
+  until: string | null
+  topic: string
+  note: string
+  room: string
+  mode: string | null
+  status: string
+  assignment: boolean
+  material: string | null
+  /** How a task that comes from it begins. */
+  task: string
+}
+
+/** Where it belongs in the timetable. */
+export const lecturePlace = ({ course, number }: Lecture) => (number === null ? course : `${course} pertemuan ${number}`)
+
+export const lectureName = (lecture: Lecture) => lecture.title || lecturePlace(lecture)
+
+/** "09:00–11:30", empty without a time of day. */
+export const lectureHours = ({ time, end_time }: Lecture) => [time, end_time].filter(Boolean).join('–')
+
+export interface LecturePage {
+  /** Whether Notion was ever read. Until then an empty page says nothing. */
+  ready: boolean
+  today: string
+  monday: string
+  overdue: Lecture[]
+  /** Today first. */
+  days: { date: string; rows: Lecture[] }[]
+  /** Everything that still has to take place, whatever the week. */
+  open: { overdue: Lecture[]; ahead: Lecture[]; undated: Lecture[] }
+  /** Where to begin, if there is something to write about. */
+  selected: string | null
+  undated: number
+  /** The database in Notion. */
+  url: string | null
+  courses: {
+    id: string
+    name: string
+    class: string | null
+    schedule: string
+    room: string
+    students: number | null
+    classroom: string | null
+    drive: string | null
+    held: number
+  }[]
+  statuses: string[]
+  modes: string[]
+}
+
 export interface Sidebar {
   today: string
   counts: { inbox: number; today: number; upcoming: number; waiting: number; all: number }
@@ -73,9 +142,24 @@ export type Status =
   | { state: 'pending' | 'offline'; count: number }
   | { state: 'failed'; count: number; reason: string }
 
+export interface Conflict {
+  title: string
+  field: string
+  kept: unknown
+  overwritten: unknown
+  at: number
+}
+
 export interface Details {
   problems: { task_id: string; title: string; reason: string; is_new: boolean }[]
-  conflicts: { title: string; field: string; kept: unknown; overwritten: unknown; at: number }[]
+  conflicts: Conflict[]
+  /** Missing while the Kuliah page is off. */
+  lectures?: {
+    problems: { id: string; title: string; reason: string; changes: Record<string, unknown> }[]
+    conflicts: Conflict[]
+    /** Why they could not be read. */
+    error?: string
+  }
 }
 
 /** A task line as the core understands it. Offsets are UTF-16, like those of JavaScript strings. */
@@ -96,6 +180,8 @@ export interface Added {
   title: string
   /** The project it went to, or "Inbox". */
   place: string
+  /** The task is saved, but the lecture it came from could not be marked. */
+  warning?: string
 }
 
 /** What completing a task led to. */
@@ -109,11 +195,13 @@ export type Command =
   | { cmd: 'sidebar' | 'undo' | 'details' | 'retry' | 'refresh' }
   | { cmd: 'view'; view: View }
   | { cmd: 'parse'; text: string; ignored: string[]; caret: number }
-  | { cmd: 'add'; text: string; ignored: string[]; view: View; parent?: string }
+  | { cmd: 'add'; text: string; ignored: string[]; view: View; parent?: string; lecture?: string }
   | { cmd: 'subtasks'; id: string }
   | { cmd: 'find_project'; query: string }
   | { cmd: 'find_parent'; id: string; query: string }
-  | { cmd: 'complete' | 'reopen' | 'drop_failed'; id: string }
+  | { cmd: 'complete' | 'reopen' | 'drop_failed' | 'mark_lecture' | 'drop_lecture'; id: string }
+  | { cmd: 'lectures'; week: number }
+  | { cmd: 'edit_lecture'; id: string; topic?: string; note?: string; status?: string; mode?: string }
   | { cmd: 'reschedule'; ids: string[]; date: string | null; time: string | null }
   | { cmd: 'move'; id: string; project: string | null }
   | { cmd: 'prioritize'; id: string; priority: string | null }
@@ -167,6 +255,16 @@ export function calendar(on?: boolean): Promise<Status | null> {
   return native ? invoke('calendar', { on }) : Promise.resolve(null)
 }
 
+/** Status of the lectures, null if they are off, after switching them if `on` is given. */
+export async function lectures(on?: boolean): Promise<Status | null> {
+  if (native) return invoke('lectures', { on })
+  // In a browser they are on if the development server has their database.
+  return call({ cmd: 'lectures', week: 0 }).then(
+    () => ({ state: 'synced' }),
+    () => null,
+  )
+}
+
 /** The Quick Add shortcut in readable form, after changing it if `keys` is given. */
 export function shortcut(keys?: string): Promise<string> {
   return native ? invoke('shortcut', { keys }) : Promise.resolve('⌃⌥Space')
@@ -186,22 +284,31 @@ export function quick(onshow: (today: string) => void) {
   }
 }
 
-/** Follows the shell: sync status of Notion, Todoist and Calendar, store changes made by sync, and the menu items Undo, Settings and Help. */
+/** Follows the shell: sync status of Notion, Todoist, Calendar and the lectures, clicked reminders of lectures, store changes made by sync, and the menu items Undo, Settings and Help. */
 export function follow(
   onStatus: (status: Status) => void,
   onTodoist: (status: Status | null) => void,
   onCalendar: (status: Status | null) => void,
+  onLectures: (status: Status | null) => void,
+  onLecture: (id: string) => void,
   onChange: () => void,
   onUndo: () => void,
   onDialog: (kind: 'settings' | 'tutorial' | 'keys') => void,
 ) {
-  if (!native) return
+  const askLectures = () => lectures().then(onLectures)
+  if (!native) return void askLectures()
   // The Quick Add panel has its own Undo.
   listen('undo', () => document.hasFocus() && onUndo())
   listen<'settings' | 'tutorial' | 'keys'>('dialog', (event) => onDialog(event.payload))
   listen<Status>('status', (event) => onStatus(event.payload))
   listen<Status | null>('todoist', (event) => onTodoist(event.payload))
   listen<Status | null>('calendar', (event) => onCalendar(event.payload))
+  // Asked again instead of taken from the event: a late answer to the switch would hide a newer status.
+  listen('lectures', askLectures).then(askLectures)
+  // The click may have started Picu, before anyone listened. So the shell keeps it until it is asked.
+  const clicked = () => invoke<string | null>('clicked_lecture').then((id) => id && onLecture(id))
+  listen('lecture', clicked)
+  clicked()
   listen('changed', onChange)
   invoke<Status>('status').then(onStatus)
   todoist().then(onTodoist)

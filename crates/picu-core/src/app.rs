@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::lectures::Lectures;
 use crate::model::{Due, Fields, Patch, Task};
 use crate::notion::PARENT;
 use crate::parser::{self, Parsed};
@@ -38,6 +39,9 @@ pub enum Command {
         /// Makes it a subtask of this task, in the same project unless the text names one.
         #[serde(default)]
         parent: Option<String>,
+        /// The lecture it comes from, which then says that it has an assignment.
+        #[serde(default)]
+        lecture: Option<String>,
     },
     /// The subtasks of a task, completed ones last.
     Subtasks {
@@ -94,6 +98,28 @@ pub enum Command {
     DropFailed {
         id: String,
     },
+    /// The Kuliah page, `week` weeks away from the current one.
+    Lectures {
+        week: i32,
+    },
+    /// Held, or planned again if it already was.
+    MarkLecture {
+        id: String,
+    },
+    /// Only the fields that are present change.
+    EditLecture {
+        id: String,
+        status: Option<String>,
+        topic: Option<String>,
+        note: Option<String>,
+        /// Empty to remove it.
+        mode: Option<String>,
+        assignment: Option<bool>,
+    },
+    /// Gives up changes that cannot be sent.
+    DropLecture {
+        id: String,
+    },
     Retry,
     Refresh,
 }
@@ -115,10 +141,28 @@ impl Command {
             | Command::Subtasks { .. }
             | Command::FindProject { .. }
             | Command::FindParent { .. }
+            | Command::Lectures { .. }
+            | Command::MarkLecture { .. }
+            | Command::EditLecture { .. }
+            | Command::DropLecture { .. }
             | Command::Details => None,
             Command::Retry => Some(Signal::Retry),
             Command::Refresh => Some(Signal::Focused),
             _ => Some(Signal::Changed),
+        }
+    }
+
+    /// The same for the engine of the lectures.
+    pub fn lecture_signal(&self) -> Option<Signal> {
+        match self {
+            Command::MarkLecture { .. }
+            | Command::EditLecture { .. }
+            | Command::DropLecture { .. }
+            | Command::Add { lecture: Some(_), .. }
+            | Command::Undo => Some(Signal::Changed),
+            // Asked for by hand, so it does not matter how long ago the last pull was.
+            Command::Retry | Command::Refresh => Some(Signal::Retry),
+            _ => None,
         }
     }
 }
@@ -126,6 +170,9 @@ impl Command {
 enum Undo {
     Created(String),
     Edited(Vec<(String, Patch)>),
+    Lecture(String, Patch),
+    /// A task that was made from a lecture, and what undoes the tick there.
+    Assigned(String, String, Patch),
 }
 
 /// A task as a list row: dates are already in the system time zone.
@@ -155,11 +202,12 @@ struct Choice {
     projects: Vec<String>,
 }
 
-/// An active task that is due at a time of day.
+/// Something to announce at a time of day: an active task that is due, or a lecture that ends.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Reminder {
     pub id: String,
     pub title: String,
+    pub body: String,
     pub at: DateTime<Local>,
 }
 
@@ -174,12 +222,27 @@ pub struct Agenda {
 
 pub struct App {
     store: Store,
+    /// `None` while the Kuliah page is off or its database cannot be opened.
+    lectures: Option<Lectures>,
     undo: Vec<(String, Undo)>,
 }
 
 impl App {
     pub fn new(store: Store) -> Self {
-        App { store, undo: Vec::new() }
+        App { store, lectures: None, undo: Vec::new() }
+    }
+
+    /// Switches the Kuliah page on or off. Off, only what was done to tasks can still be undone.
+    pub fn set_lectures(&mut self, lectures: Option<Lectures>) {
+        self.lectures = lectures;
+        if self.lectures.is_none() {
+            self.undo.retain(|(_, step)| !matches!(step, Undo::Lecture(..)));
+            for (_, step) in &mut self.undo {
+                if let Undo::Assigned(task, ..) = step {
+                    *step = Undo::Created(std::mem::take(task));
+                }
+            }
+        }
     }
 
     pub fn run(&mut self, command: Command) -> Result<Value, StoreError> {
@@ -257,7 +320,7 @@ impl App {
                     "suggestions": parser::suggest(&text, caret, &context),
                 }));
             }
-            Command::Add { text, ignored, view, parent } => {
+            Command::Add { text, ignored, view, parent, lecture } => {
                 let context = self.context()?;
                 let parsed = parser::parse(&text, &ignored, Local::now().naive_local(), &context);
                 let mut fields = compose(parsed, view, today);
@@ -271,8 +334,18 @@ impl App {
                 let title = fields.title.clone();
                 let place = fields.projects.first().and_then(|id| self.project_name(id, &context));
                 let id = self.store.create(fields)?;
-                self.remember(format!("Ditambahkan: {title}"), Undo::Created(id.clone()));
-                return Ok(json!({ "id": id, "title": title, "place": place.unwrap_or("Inbox") }));
+                let mut added = json!({ "id": id, "title": title, "place": place.unwrap_or("Inbox") });
+                let mut step = Undo::Created(id.clone());
+                if let Some(lecture) = lecture {
+                    // The task is safe by now. Reporting an error would only make the user add it again.
+                    match self.lectures().and_then(|l| l.edit(&lecture, &patch([("assignment", Some(true))])))
+                    {
+                        Ok(undo) => step = Undo::Assigned(id, lecture, undo),
+                        Err(error) => added["warning"] = error.to_string().into(),
+                    }
+                }
+                self.remember(format!("Ditambahkan: {title}"), step);
+                return Ok(added);
             }
             Command::Subtasks { id } => {
                 let parent = self.store.task(&id)?.ok_or(StoreError::NoSuchTask)?;
@@ -401,6 +474,11 @@ impl App {
                 match step {
                     Undo::Created(id) => self.store.discard_created(&id)?,
                     Undo::Edited(patches) => self.store.apply(&patches)?,
+                    Undo::Lecture(id, patch) => drop(self.lectures()?.edit(&id, &patch)?),
+                    Undo::Assigned(task, id, patch) => {
+                        self.store.discard_created(&task)?;
+                        self.lectures()?.edit(&id, &patch)?;
+                    }
                 }
                 return Ok(json!(label));
             }
@@ -413,8 +491,33 @@ impl App {
                         }
                     }
                 }
-                return Ok(json!({ "problems": self.store.problems()?, "conflicts": conflicts }));
+                let mut details = json!({ "problems": self.store.problems()?, "conflicts": conflicts });
+                // Trouble with the lectures is shown among them and must not hide the tasks.
+                if let Some(lectures) = &self.lectures {
+                    let read = || Ok::<_, StoreError>((lectures.problems()?, lectures.conflicts()?));
+                    details["lectures"] = match read() {
+                        Ok((problems, conflicts)) => json!({ "problems": problems, "conflicts": conflicts }),
+                        Err(error) => json!({ "problems": [], "conflicts": [], "error": error.to_string() }),
+                    };
+                }
+                return Ok(details);
             }
+            Command::Lectures { week } => return Ok(json!(self.lectures()?.page(Local::now(), week)?)),
+            Command::MarkLecture { id } => {
+                let (status, undo) = self.lectures()?.mark(&id)?;
+                self.remember_lecture(status, id, undo)?;
+                return Ok(json!({ "status": status }));
+            }
+            Command::EditLecture { id, status, topic, note, mode, assignment } => {
+                let mut change = patch([("status", status), ("topic", topic), ("note", note)]);
+                change.extend(patch([("assignment", assignment)]));
+                if let Some(mode) = mode {
+                    change.insert("mode".into(), json!(Some(mode).filter(|m| !m.is_empty())));
+                }
+                let undo = self.lectures()?.edit(&id, &change)?;
+                self.remember_lecture("Kuliah diubah", id, undo)?;
+            }
+            Command::DropLecture { id } => self.lectures()?.drop_changes(&id)?,
             Command::DropFailed { id } => self.store.drop_failed(&id)?,
             Command::Retry | Command::Refresh => {}
         }
@@ -427,6 +530,9 @@ impl App {
         let today = active.iter().filter(|task| shows(&View::Today, task, now.date_naive())).count() as u32;
         let mut reminders: Vec<Reminder> = active.into_iter().filter_map(reminder).collect();
         reminders.retain(|r| r.at > now);
+        // Trouble with the lectures must not cost anyone the reminder of a task.
+        let lectures = self.lectures.as_ref().and_then(|l| l.reminders(now).ok());
+        reminders.extend(lectures.unwrap_or_default());
         reminders.sort_by_key(|r| r.at);
         Ok(Agenda { today, reminders })
     }
@@ -474,6 +580,18 @@ impl App {
             return Err(StoreError::TooDeep);
         }
         Ok(task)
+    }
+
+    fn lectures(&mut self) -> Result<&mut Lectures, StoreError> {
+        self.lectures.as_mut().ok_or(StoreError::LecturesOff)
+    }
+
+    fn remember_lecture(&mut self, verb: &str, id: String, undo: Patch) -> Result<(), StoreError> {
+        if !undo.is_empty() {
+            let label = format!("{verb}: {}", self.lectures()?.name(&id)?);
+            self.remember(label, Undo::Lecture(id, undo));
+        }
+        Ok(())
     }
 
     fn title(&self, id: &str) -> Result<String, StoreError> {
@@ -539,7 +657,13 @@ fn nest(tasks: Vec<Task>) -> Vec<(Task, bool)> {
 fn reminder(task: Task) -> Option<Reminder> {
     let (date, time) = task.fields.due?.local()?;
     let at = date.and_time(time?).and_local_timezone(Local).earliest()?;
-    Some(Reminder { id: task.id, title: task.fields.title, at })
+    let body = format!("Jatuh tempo pukul {}", at.format("%H.%M"));
+    Some(Reminder { id: task.id, title: task.fields.title, body, at })
+}
+
+/// The fields that have a value.
+fn patch<T: Into<Value>, const N: usize>(fields: [(&str, Option<T>); N]) -> Patch {
+    fields.into_iter().filter_map(|(field, value)| Some((field.to_owned(), value?.into()))).collect()
 }
 
 fn parse_clock(time: Option<String>) -> Option<NaiveTime> {

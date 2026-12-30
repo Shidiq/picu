@@ -2,7 +2,7 @@
   // How to use Picu. Every phrase shown here is also in the parser's test tables.
   import { shortcut } from './backend.ts'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { kuliah, onclose }: { kuliah: boolean; onclose: () => void } = $props()
 
   let dialog: HTMLDialogElement
   let quickAdd = $state('')
@@ -82,6 +82,18 @@
       Semua perubahan tersimpan di Mac ini dulu, lalu dikirim ke Notion. Tanpa internet pun Picu tetap bisa dipakai. Statusnya
       ada di kiri bawah: klik untuk melihat alasan kalau ada yang gagal.
     </p>
+
+    {#if kuliah}
+      <h2>7. Kuliah</h2>
+      <p>
+        Selesai mengajar, tekan <kbd>⌘9</kbd>, lalu <kbd>X</kbd>. Pertemuan yang baru selesai sudah terpilih dan ditandai
+        Terlaksana. Tulis catatannya, lalu Enter. <kbd>G</kbd> membuat tugas dari pertemuan itu.
+      </p>
+      <p>
+        Pertemuan dan tanggalnya disiapkan di Notion. Picu mengingatkan pada jam selesai, jika pertemuan itu punya jam mulai
+        dan jam selesai.
+      </p>
+    {/if}
 
     <p class="more">Semua perintah ada di <kbd>⌘K</kbd>, semua pintasan di <kbd>⌘/</kbd>.</p>
   </div>

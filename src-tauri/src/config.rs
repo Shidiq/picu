@@ -1,4 +1,4 @@
-//! `config.json`: the Notion database IDs, the Quick Add shortcut and the Todoist project.
+//! `config.json`: the Notion database IDs, the Quick Add shortcut and the optional features.
 
 use std::io::{Error, ErrorKind, Result};
 use std::path::Path;
@@ -37,6 +37,21 @@ pub fn enabled(block: &Value, key: &str) -> Option<String> {
     (block.is_object() && block["enabled"] != false).then(|| name(block, key))
 }
 
+/// The IDs of Lecture Logs and Course Offerings, or which of them is missing.
+pub fn lectures(block: &Value) -> std::result::Result<(String, String), String> {
+    let id = |key: &str| block[key].as_str().map(str::trim).filter(|id| !id.is_empty()).map(String::from);
+    match (id("logs"), id("offerings")) {
+        (Some(logs), Some(offerings)) => Ok((logs, offerings)),
+        (logs, offerings) => {
+            let missing =
+                [("Lecture Logs (\"logs\")", logs), ("Course Offerings (\"offerings\")", offerings)];
+            let missing: Vec<_> =
+                missing.iter().filter(|(_, id)| id.is_none()).map(|(name, _)| *name).collect();
+            Err(format!("Isi dulu ID {} di blok \"lectures\" pada config.json", missing.join(" dan ")))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -57,6 +72,16 @@ mod tests {
         assert!(set(&dir, "shortcut", "x".into()).is_err());
         assert_eq!(std::fs::read(dir.join("config.json")).unwrap(), b"{ rusak");
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn lectures_need_both_databases() {
+        let ids = |block: Value| lectures(&block);
+        assert_eq!(ids(json!({ "logs": "a", "offerings": "b" })), Ok(("a".into(), "b".into())));
+        let missing = ids(json!({ "logs": "a", "offerings": " " })).unwrap_err();
+        assert!(missing.contains("offerings") && !missing.contains("logs"), "{missing}");
+        let missing = ids(Value::Null).unwrap_err();
+        assert!(missing.contains("offerings") && missing.contains("logs"), "{missing}");
     }
 
     #[test]

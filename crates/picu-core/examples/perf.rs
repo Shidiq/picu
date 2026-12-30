@@ -58,8 +58,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.run(parse).unwrap();
     });
     report("quick add", 200, || {
-        app.run(Command::Add { text: text.clone(), ignored: Vec::new(), view: View::Inbox, parent: None })
-            .unwrap();
+        app.run(Command::Add {
+            text: text.clone(),
+            ignored: Vec::new(),
+            view: View::Inbox,
+            parent: None,
+            lecture: None,
+        })
+        .unwrap();
         app.agenda().unwrap();
     });
     // What the window asks for after every change, with a subtask for every tenth task.

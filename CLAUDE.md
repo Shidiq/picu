@@ -30,6 +30,11 @@ production uses "Picu". Never send commands to anything else in the user's Todoi
 The calendar is off by default too and has been on in production since 2026-12-27. Trials write to the calendar
 "Picu Uji", production to "Picu". No migration. Design and plan: `docs/superpowers`.
 
+The Kuliah page (lectures) is off by default. It has a database of its own, `lectures.db`, and no migration. Trials use
+`logs` and `offerings` in `dev/test-ids.json`. In production since 2026-12-30, with the user's approval, after a
+backup and a comparison without differences. Design: `docs/superpowers/specs/2026-12-30-lectures-design.md`.
+The user's lecture notes and student data are private: only fictional ones in code, tests, logs, pictures and commits.
+
 ## Architecture
 
 - `crates/picu-core`: `model` (task fields and status rules), `store` (SQLite, outbox, views),
@@ -38,6 +43,9 @@ The calendar is off by default too and has been on in production since 2026-12-2
   `todoist` key in `meta`. Independent of `sync`: own connection, own lock (`picu.todoist.lock`), never the outbox.
 - `picu-core::calendar`: which events the calendar should have, and the difference with those it has. Pure: no EventKit, no
   table, no queue. Independent of `sync` and `todoist`: own connection, own lock (`picu.calendar.lock`).
+- `picu-core::lectures`: lectures from Notion (Lecture Logs, read and partly written; Course Offerings, only read): store,
+  engine, and which lecture belongs in which part of the page. Independent of `sync`: own database, own `Client`, own lock
+  (`picu.lectures.lock`). It reuses the sending, errors and `Timing` of `notion` and `sync`.
 - `picu-core::app`: every UI action as one serializable `Command`, plus the undo stack.
 - `picu-core::parser`: one typed line to a task, Indonesian and English. Pure; every rule has a row in its test tables.
 - `crates/picu-cli`: developer CLI. It reads the same Keychain item as the app.
@@ -47,12 +55,14 @@ The calendar is off by default too and has been on in production since 2026-12-2
   `config.json`. `reminders`: notifications scheduled with macOS itself, no timer. `refresh` in `main` updates both
   the menu bar count and the reminders after every change. `todoist`: the mirror's thread, switch and status event.
   `calendar`: EventKit on a thread of its own: permission, reading, writing, switch and status event. `refresh` wakes it.
+  `lectures`: the thread, switch and status event of the lectures, and the lecture whose reminder was clicked.
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
   `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row`, `Month`, `Board`, `Areas` and `Projects`
   only show and report. `lib/list.ts` filters and sorts what the core returned, and is pure.
   `areas` and `projects` are pages of the UI, not views of the core: they show the sidebar's own data.
+  `Lectures` is the Kuliah page, with three tabs. The tab is part of `view`, and changing it saves a note being written. `App` hands it the keys only while it is open, so they keep their meaning elsewhere.
 
 Invariants to keep:
 
@@ -75,13 +85,18 @@ Invariants to keep:
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
 - `rows` in `App` is what is on screen, in that order: filtered, sorted, without closed sections. Keys act on
   nothing else, so whatever hides a task must also move `currentId` (`keepCurrent`, `turn`).
+- WebKit draws today and 12:30 in empty date and time fields, and calls a date field that was just emptied by code invalid
+  until it is emptied again. `Editor` covers the first and `clearDue` does the second. Chromium does neither, so try such
+  fields in a `WKWebView`.
 - In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
+- The folded connections in the sidebar still show whatever is offline or failed. Nothing may hide a failure.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a
   target, because the core turns a dated one into `Backlog`. Selesai goes through `complete`, like the checkbox.
 - `dragDropEnabled` stays false for the main window: Tauri's own handler swallows every drag inside the page. That is why
   `App` refuses dropped files itself.
 - Colors (`app.css`): ink for what can be acted on, never an accent. Red late, failed or priority Tinggi, amber Sedang,
-  blue Rendah, green today and done. The eight `.hue` classes belong to areas. `hues` chooses them, `localStorage` keeps them.
+  blue Rendah, green today and done. The eight `.hue` classes belong to areas and,
+  on the Kuliah page, to courses. `hues` chooses them, `localStorage` keeps them (`hues`, `course-hues`).
   Text on a tinted surface uses `--muted-tint`.
 - The UI says "tugas", "subtugas" and "deadline". "Task" stays only in names that belong to Notion.
 - `src/lib/Settings.svelte` and the command list call the same functions in `App`. A new setting goes into both.
@@ -105,7 +120,21 @@ Invariants to keep:
 - Calendar: compare only what every calendar keeps. Notes are searched for the link, never compared as a whole, and
   availability is not compared at all. Otherwise a round writes the same event forever.
 - Calendar: one way. Nothing in the calendar ever changes a task, and Picu never creates a calendar.
-- `calendar::setup` runs before the first `refresh`, which needs its state.
+- `calendar::setup` and `lectures::setup` run before the first `refresh`, which needs their state.
+- Lectures: Picu changes existing ones only. It never makes, deletes or moves one, and never writes to Course Offerings.
+- Lectures: visible = `base` + `patch`, computed when read. Only fields the user changed are in `patch`, because writing a
+  text again strips its formatting. `sent` is the patch on its way: while it is set, nothing may be dropped from `patch` for
+  being equal to `base`.
+- Lectures: only `absorb` replaces `base`, for push and pull alike, and it records what the user's change overwrites.
+- Lectures: a lecture is called by its title in Notion (`name`). `place`, the course with its number, stands in for an empty
+  title and is the first text of `G`.
+- Lectures: `Done` is derived from `Status` when that is sent. Old rows that disagree are left alone.
+- Lectures: options are checked against the schema before every write.
+- One undo stack in `App` for tasks and lectures. Switching the lectures off drops their steps.
+- Reminders of tasks and lectures are merged and sorted in `App::agenda`: `reminders::schedule` removes whatever is not in
+  its list. IDs of lectures start with `kuliah:`.
+- The event `lectures` only makes the UI ask for the status again. Taking the status from the event would let a late answer
+  to the switch hide a newer one. Todoist and the calendar still do that.
 - No CSS animation may start from invisible: WebKit freezes it while the window is covered.
 - Options missing from the Notion schema are never sent: Notion would add them to the schema.
 
@@ -120,6 +149,10 @@ Invariants to keep:
 - A trashed page is still readable by ID, with `in_trash: true`.
 - Seen once (2026-12-22): trashing answered 200 and the page left query results, yet a direct read still showed it live.
 - No idempotency header is documented, so `Client ID` stays the duplicate protection.
+- A select option that is not in the schema is accepted and added to it (2026-12-30).
+- Writing to a trashed page answers 400, not 404 (2026-12-30).
+- The rate limit belongs to the connection: two clients with one token got 429 in the same second, after 244 requests in
+  46 s together, `Retry-After` 26 (2026-12-30).
 
 ## Todoist facts verified on 2026-12-27 (`/api/v1`)
 
@@ -143,6 +176,9 @@ Invariants to keep:
 - Start trials with `open --env PICU_DIR=…`. A binary started from a terminal asks on behalf of the terminal.
 - To try the UI next to the installed app: `tauri build --config '{"productName":"Picu Uji","identifier":"id.picu.trial"}'`,
   with another `shortcut` in the `config.json` of `uji`. Remove that bundle afterwards.
+- A click on a notification starts a closed app without the variables of `open --env`, so a trial bundle would open the
+  production data. Before trying notifications, put `PICU_DIR` into `LSEnvironment` of its `Info.plist` and sign it again
+  with `codesign -f -s "Picu Local Signing" --preserve-metadata=entitlements,flags,identifier`.
 - An all-day event must end at 23:59:59 of its last day. Midnight of that day loses it.
 - Title, emoji, times and notes survive Google in both directions. Events reach Google in seconds, while changes made in
   Google took up to 2 minutes to reach the Mac.
@@ -186,11 +222,13 @@ its text is `src-tauri/Credits.rtf`.
 - Store the token (hidden prompt): `security add-generic-password -U -s picu-notion -a notion -w`
 - Delete the token: `security delete-generic-password -s picu-notion -a notion`
 - The same for Todoist: item `picu-todoist`, account `todoist`
-- Mirror tests alone: `cargo test -p picu-core --test todoist`
+- Mirror tests alone: `cargo test -p picu-core --test todoist`, lectures: `--test lectures`
+- Compare the lectures with production, read-only: `python3 dev/production.py compare-lectures`
+- Lecture databases for tests: `python3 dev/notion_probe.py setup-lectures`, their API proof: `prove-lectures`
 - Check the connection: `python3 dev/notion_probe.py check`
 - Re-run the API proof: `python3 dev/notion_probe.py prove`. `check` and `prove` now stop on purpose, because the
   connection can see production
 
 Test database IDs are in `dev/test-ids.json` and production IDs in `dev/production-ids.json`
-(`{"projects": "…", "tasks": "…"}`). Neither is committed: the repository is public.
+(`{"projects": "…", "tasks": "…", "logs": "…", "offerings": "…"}`). Neither is committed: the repository is public.
 The app reads its IDs from `~/Library/Application Support/id.picu.desktop/config.json`, next to `picu.db`.

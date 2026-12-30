@@ -11,6 +11,7 @@
     status,
     mirror,
     agenda,
+    kuliah,
     onshow,
     onsearch,
     onsearchkey,
@@ -26,6 +27,8 @@
     mirror: Status | null
     /** Null while tasks are not sent to Calendar. */
     agenda: Status | null
+    /** Null while the lectures are off. */
+    kuliah: Status | null
     onshow: (view: Page) => void
     onsearch: () => void
     onsearchkey: (event: KeyboardEvent) => void
@@ -94,9 +97,9 @@
   </button>
 {/snippet}
 
-{#snippet heading(name: string, page: 'areas' | 'projects')}
+{#snippet heading(name: string, current: boolean, onclick: () => void)}
   <h2 class={{ closed: folded.includes(name) }}>
-    <button class="page" aria-current={view.kind === page ? 'page' : undefined} onclick={() => onshow({ kind: page })}>{name}</button>
+    <button class="page" aria-current={current ? 'page' : undefined} {onclick}>{name}</button>
     <button
       class="icon-button"
       aria-label="{folded.includes(name) ? 'Buka' : 'Tutup'} daftar {name}"
@@ -110,14 +113,15 @@
 
 <!-- A closed group still shows where you are. -->
 {#snippet group(name: string, area: boolean, page: 'areas' | 'projects')}
-  {@render heading(name, page)}
+  {@render heading(name, view.kind === page, () => onshow({ kind: page }))}
   {#each listed(side?.projects ?? [], area).filter((p) => !folded.includes(name) || isOpen(p)) as project (project.id)}
     {@render item(area ? 'area' : 'project', project.name, project.count, isOpen(project), { kind: 'project', arg: project.id }, project.hue)}
   {/each}
 {/snippet}
 
+<!-- A closed list still shows what needs attention. Syncing does not: it would make the sidebar jump. -->
 {#snippet service(name: string, status: Status)}
-  <button
+  {#if !folded.includes('Koneksi') || status.state === 'offline' || status.state === 'failed'}<button
     class="service"
     title={status.state === 'failed' ? status.reason : 'Lihat status sinkronisasi'}
     onclick={onstatus}
@@ -125,7 +129,7 @@
     <span class="name">{name}</span>
     <span class="state">{word(status)}</span>
     <span class="dot {status.state}"></span>
-  </button>
+  </button>{/if}
 {/snippet}
 
 <aside>
@@ -149,14 +153,17 @@
     {#each lists as { kind, name } (kind)}
       {@render item(kind, name, kind === 'completed' ? 0 : (side?.counts[kind] ?? 0), view.kind === kind, { kind })}
     {/each}
+    {#if kuliah}{@render item('lectures', 'Kuliah', 0, view.kind === 'lectures', { kind: 'lectures', week: 0 })}{/if}
     {@render group('Area', true, 'areas')}
     {@render group('Proyek', false, 'projects')}
   </nav>
   <section aria-label="Aplikasi terhubung">
+    {@render heading('Koneksi', false, onstatus)}
     {@render service('Notion', status)}
     <!-- Only what is switched on. The switches are in the settings. -->
     {#if mirror}{@render service('Todoist', mirror)}{/if}
     {#if agenda}{@render service('Google Calendar', agenda)}{/if}
+    {#if kuliah}{@render service('Kuliah', kuliah)}{/if}
     <div class="tools">
       <button class="icon-button" aria-label="Pengaturan" title="Pengaturan  ⌘," onclick={() => ondialog('settings')}>
         <Icon name="settings" />
@@ -320,6 +327,10 @@
     font-size: 12px;
     font-weight: 500;
     line-height: 16px;
+  }
+
+  section h2 {
+    margin-top: 0;
   }
 
   .page {

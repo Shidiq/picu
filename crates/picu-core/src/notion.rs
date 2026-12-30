@@ -100,7 +100,7 @@ pub(crate) struct Batch {
 
 pub struct Client {
     http: reqwest::Client,
-    config: Config,
+    pub(crate) config: Config,
 }
 
 type Result<T> = std::result::Result<T, ApiError>;
@@ -117,7 +117,7 @@ impl Client {
 
     /// Sends one request. 429 and 529 are retried here because Notion guarantees they were
     /// not applied; since the engine sends one request at a time, waiting pauses everything.
-    async fn send(
+    pub(crate) async fn send(
         &self,
         method: &str,
         path: &str,
@@ -218,7 +218,7 @@ impl Client {
         Ok(Batch { pages, next })
     }
 
-    async fn query(
+    pub(crate) async fn query(
         &self,
         data_source: &str,
         properties: &[&str],
@@ -291,16 +291,6 @@ impl Client {
 
     fn parse_page(&self, raw: &Value) -> Result<RemotePage> {
         let text = |key: &str| raw[key].as_str().map(String::from).ok_or_else(|| malformed(key));
-        let parent = raw["parent"]["data_source_id"].as_str();
-        let gone = if raw["in_trash"] == true {
-            Some("trashed")
-        } else if raw["is_archived"] == true {
-            Some("archived")
-        } else if parent.is_some_and(|p| p.replace('-', "") != self.config.tasks.replace('-', "")) {
-            Some("moved")
-        } else {
-            None
-        };
         let props = &raw["properties"];
         let mut patch = Patch::new();
         for (key, name, kind) in PROPERTIES {
@@ -317,10 +307,24 @@ impl Client {
             url: raw["url"].as_str().map(String::from),
             created: text("created_time")?,
             last_edited: text("last_edited_time")?,
-            gone,
+            gone: gone(raw, &self.config.tasks),
             client_id: Some(client_id).filter(|id| !id.is_empty()),
             fields: Fields::default().overlay(&patch).map_err(|e| malformed(&e.to_string()))?,
         })
+    }
+}
+
+/// Why a page is no longer a row of `data_source`, if it is not.
+pub(crate) fn gone(raw: &Value, data_source: &str) -> Option<&'static str> {
+    let parent = raw["parent"]["data_source_id"].as_str();
+    if raw["in_trash"] == true {
+        Some("trashed")
+    } else if raw["is_archived"] == true {
+        Some("archived")
+    } else if parent.is_some_and(|p| p.replace('-', "") != data_source.replace('-', "")) {
+        Some("moved")
+    } else {
+        None
     }
 }
 
@@ -347,14 +351,14 @@ fn classify(status: u16, body: &Value) -> Option<ApiError> {
 }
 
 /// A missing data source affects every task, so it is not the fault of a single change.
-fn no_access(error: ApiError) -> ApiError {
+pub(crate) fn no_access(error: ApiError) -> ApiError {
     match error {
         ApiError::NotFound => ApiError::Fatal("Database Notion tidak bisa diakses connection ini".into()),
         other => other,
     }
 }
 
-fn malformed(what: &str) -> ApiError {
+pub(crate) fn malformed(what: &str) -> ApiError {
     ApiError::Uncertain { message: format!("format respons tidak dikenal ({what})"), committed_id: None }
 }
 
@@ -367,11 +371,11 @@ fn plain_text(items: &Value) -> String {
     items.as_array().into_iter().flatten().filter_map(|t| t["plain_text"].as_str()).collect()
 }
 
-fn names(items: &Value, key: &str) -> Vec<String> {
+pub(crate) fn names(items: &Value, key: &str) -> Vec<String> {
     items.as_array().into_iter().flatten().filter_map(|o| o[key].as_str()).map(String::from).collect()
 }
 
-fn from_property(kind: &str, property: &Value) -> Option<Value> {
+pub(crate) fn from_property(kind: &str, property: &Value) -> Option<Value> {
     let value = property.get(kind)?;
     Some(match kind {
         "title" | "rich_text" => plain_text(value).into(),
@@ -387,7 +391,7 @@ fn from_property(kind: &str, property: &Value) -> Option<Value> {
 }
 
 /// Rich text objects hold at most 2,000 UTF-16 units each.
-fn rich_text(text: &str) -> Value {
+pub(crate) fn rich_text(text: &str) -> Value {
     let mut chunks = vec![(String::new(), 0)];
     for c in text.chars() {
         if chunks.last().is_some_and(|(_, units)| units + c.len_utf16() > 2000) {

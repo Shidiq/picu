@@ -7,9 +7,12 @@
     atLogin,
     mirror,
     agenda,
+    kuliah,
+    kuliahError,
     onlogin,
     ontodoist,
     oncalendar,
+    onkuliah,
     onclose,
   }: {
     atLogin: boolean
@@ -17,9 +20,14 @@
     mirror: Status | null
     /** Null while tasks are not sent to Calendar. */
     agenda: Status | null
+    /** Null while the lectures are off. */
+    kuliah: Status | null
+    /** Why they could not be switched on. */
+    kuliahError: string
     onlogin: () => void
     ontodoist: () => void
     oncalendar: () => void
+    onkuliah: () => void
     onclose: () => void
   } = $props()
 
@@ -67,6 +75,15 @@
     </div>
 
     {#if native}
+      <h2>Halaman</h2>
+      {@render toggle(
+        'lectures',
+        'Kuliah',
+        'Pertemuan dan catatannya, dari Lecture Logs dan Course Offerings di Notion.',
+        !!kuliah,
+        onkuliah,
+        kuliahError || reason(kuliah),
+      )}
       <h2>Kirim tugas ke aplikasi lain</h2>
       {@render toggle(
         'calendar',

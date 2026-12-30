@@ -2,6 +2,7 @@
 
 mod calendar;
 mod config;
+mod lectures;
 mod login;
 mod quick;
 mod reminders;
@@ -13,6 +14,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use chrono::Local;
+use lectures::Lectures;
 use picu_core::{App, Client, Command, Config, Engine, Signal, Status, Store, Timing};
 use serde_json::Value;
 use tauri::menu::{HELP_SUBMENU_ID, Menu, MenuItem, MenuItemKind, PredefinedMenuItem};
@@ -38,12 +40,17 @@ impl Shell {
 /// and each one takes a few milliseconds of SQLite at most.
 #[tauri::command]
 fn call(window: WebviewWindow, shell: State<Shell>, command: Command) -> Result<Value, String> {
-    let signal = command.signal();
+    let (signal, lecture_signal) = (command.signal(), command.lecture_signal());
     let result = shell.app.lock().unwrap_or_else(PoisonError::into_inner).run(command);
     let result = result.map_err(|e| e.to_string())?;
     if let Some(signal) = signal {
         shell.signal(signal);
         window.state::<Todoist>().signal(signal);
+    }
+    if let Some(signal) = lecture_signal {
+        window.state::<Lectures>().signal(signal);
+    }
+    if signal.or(lecture_signal).is_some() {
         refresh(window.app_handle());
         if window.label() == "quick" {
             let _ = window.emit_to("main", "changed", ());
@@ -97,8 +104,9 @@ fn status(shell: State<Shell>) -> Status {
 }
 
 #[tauri::command]
-fn visible(shell: State<Shell>, visible: bool) {
+fn visible(shell: State<Shell>, lectures: State<Lectures>, visible: bool) {
     shell.signal(Signal::Visible(visible));
+    lectures.signal(Signal::Visible(visible));
 }
 
 #[tauri::command]
@@ -175,6 +183,7 @@ fn main() {
             reminders::setup(app.handle());
             // Before the first refresh, which already tells it about changes.
             calendar::setup(app.handle(), &dir)?;
+            lectures::setup(app.handle(), &dir)?;
             refresh(app.handle());
             todoist::setup(app.handle(), &dir)?;
             let handle = app.handle().clone();
@@ -192,6 +201,7 @@ fn main() {
             WindowEvent::Focused(true) => {
                 window.state::<Shell>().signal(Signal::Focused);
                 window.state::<Todoist>().signal(Signal::Focused);
+                window.state::<Lectures>().signal(Signal::Focused);
             }
             WindowEvent::CloseRequested { api, .. } => {
                 // Like other Mac apps, closing the window keeps the app and its sync alive.
@@ -206,6 +216,8 @@ fn main() {
             status,
             visible,
             open_in_notion,
+            lectures::lectures,
+            lectures::clicked_lecture,
             login::login_item,
             quick::quick_hide,
             quick::quick_resize,

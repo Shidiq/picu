@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Details, Project, Status } from './backend.ts'
+  import type { Conflict, Details, Project, Status } from './backend.ts'
   import { label } from './dates.ts'
 
   let {
@@ -7,10 +7,12 @@
     status,
     mirror,
     agenda,
+    kuliah,
     projects,
     today,
     onretry,
     ondrop,
+    ondroplecture,
     onclose,
   }: {
     details: Details
@@ -19,16 +21,20 @@
     mirror: Status | null
     /** Null while tasks are not sent to Calendar. */
     agenda: Status | null
+    /** Null while the lectures are off. */
+    kuliah: Status | null
     projects: Project[]
     today: string
     onretry: () => void
     ondrop: (id: string) => void
+    ondroplecture: (id: string) => void
     onclose: () => void
   } = $props()
 
   const FIELDS: Record<string, string> = {
     title: 'Judul', status: 'Status', done: 'Done', due: 'Due Date', priority: 'Prioritas',
     projects: 'Project', tags: 'Tags', note: 'Catatan', recurrence: 'Recurrence', parent: 'Parent task',
+    topic: 'Topik', mode: 'Mode', assignment: 'Ada Tugas',
   }
 
   let confirming = $state('')
@@ -45,6 +51,16 @@
       return new Date(start).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
     }
     return String(value)
+  }
+
+  const conflicts = $derived.by((): Conflict[] => {
+    const all = [...details.conflicts, ...(details.lectures?.conflicts ?? [])]
+    return all.sort((a, b) => b.at - a.at)
+  })
+
+  function dropLecture(id: string) {
+    if (confirming === id) ondroplecture(id)
+    else confirming = id
   }
 
   function drop(problem: Details['problems'][number]) {
@@ -103,10 +119,42 @@
       {/if}
     {/if}
 
+    {#if kuliah}
+      <h2>Kuliah</h2>
+      {#if details.lectures?.error}
+        <p class="reason">Status kuliah tidak bisa dibaca: {details.lectures.error}</p>
+      {:else if kuliah.state === 'failed'}
+        <p class="reason">{kuliah.reason}</p>
+      {:else if kuliah.state === 'offline'}
+        <p>Tidak ada koneksi ke Notion. Catatan kuliah tersimpan di Mac ini dan dikirim saat koneksi kembali.</p>
+      {:else if kuliah.state === 'pending'}
+        <p>{kuliah.count ? `${kuliah.count} pertemuan menunggu dikirim ke Notion.` : 'Pertemuan sedang diambil dari Notion.'}</p>
+      {:else}
+        <p>Semua catatan kuliah sudah ada di Notion.</p>
+      {/if}
+      {#if details.lectures?.problems.length}
+        <ul>
+          {#each details.lectures.problems as problem (problem.id)}
+            <li>
+              <div>
+                <strong>{problem.title}</strong><br />{problem.reason}
+                {#each Object.entries(problem.changes) as [field, value] (field)}
+                  <br />{FIELDS[field] ?? field}: <span class="value">{show(value)}</span>
+                {/each}
+              </div>
+              <button class="button" onclick={() => dropLecture(problem.id)}>
+                {confirming === problem.id ? 'Yakin buang?' : 'Buang perubahan'}
+              </button>
+            </li>
+          {/each}
+        </ul>
+      {/if}
+    {/if}
+
     <h2>Konflik</h2>
-    {#if details.conflicts.length}
+    {#if conflicts.length}
       <ul>
-        {#each details.conflicts as conflict (conflict)}
+        {#each conflicts as conflict (conflict)}
           <li>
             <div>
               <strong>{conflict.title}</strong>, {FIELDS[conflict.field] ?? conflict.field}<br />
@@ -173,6 +221,10 @@
 
   .reason {
     color: var(--danger);
+  }
+
+  .value {
+    white-space: pre-line;
   }
 
   .muted,

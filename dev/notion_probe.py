@@ -4,6 +4,11 @@
   python3 dev/notion_probe.py check               validate the token and that production is invisible
   python3 dev/notion_probe.py setup <page URL>    create and seed the two test databases
   python3 dev/notion_probe.py prove               create, update, query, trash, restore
+  python3 dev/notion_probe.py setup-lectures      add two lecture databases next to the test databases
+  python3 dev/notion_probe.py prove-lectures      dates, partial writes, long notes and trash on those two
+  python3 dev/notion_probe.py share-limit         two readers with one token, stops at the first 429
+
+The last three name only databases from test-ids.json, so they also run while production is visible.
 
 The token is read from the macOS Keychain and never printed, logged or passed as an argument.
 """
@@ -12,6 +17,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -220,11 +226,6 @@ def prove():
     check()
     tasks = json.loads(IDS_FILE.read_text())["tasks"]
 
-    def expect(label, condition):
-        if not condition:
-            sys.exit(f"FAIL  {label}")
-        print(f"ok    {label}")
-
     def poll(filter, want, limit=45):
         """Seconds until the page set matching `filter` equals `want`."""
         start = time.monotonic()
@@ -292,6 +293,240 @@ def prove():
     print("done  probe page left in trash")
 
 
+def test_ids(*needed):
+    """The test databases, after making sure that none of them is a production one."""
+    ids = json.loads(IDS_FILE.read_text())
+    production = set(json.loads(PRODUCTION_FILE.read_text()).values()) if PRODUCTION_FILE.exists() else set()
+    if production & set(ids.values()):
+        sys.exit(f"STOP  {IDS_FILE.name} names a production database.")
+    for name in needed:
+        if name not in ids:
+            sys.exit(f"STOP  {IDS_FILE.name} has no \"{name}\", run setup-lectures first.")
+    return ids
+
+
+def expect(label, condition):
+    if not condition:
+        sys.exit(f"FAIL  {label}")
+    print(f"ok    {label}")
+
+
+def new_row(ds, properties):
+    return api("POST", "pages", {"parent": {"type": "data_source_id", "data_source_id": ds}, "properties": properties})
+
+
+def setup_lectures():
+    ids = test_ids("tasks")
+    if "logs" in ids or "offerings" in ids:
+        sys.exit(f"{IDS_FILE.name} already names lecture databases, refusing to create more.")
+    database = api("GET", f"data_sources/{ids['tasks']}")["parent"]["database_id"]
+    page = api("GET", f"databases/{database}")["parent"]["page_id"]
+
+    # The production schema as read on 2026-12-30, without the rollups and the relation to a third database.
+    offerings = create_db(page, "Course Offerings (UJI)", {
+        "Offering": {"title": {}},
+        "Kelas": {"select": select("GEO", "A", "B")},
+        "Status": {"select": select("Rencana", "Aktif", "Selesai", "Arsip", "Batal")},
+        "Jadwal": {"rich_text": {}}, "Ruang": {"rich_text": {}}, "Jumlah Mahasiswa": {"number": {}},
+        "Classroom": {"url": {}}, "Drive Semester": {"url": {}}, "Periode": {"date": {}},
+        "Catatan": {"rich_text": {}}, "Tim Pengampu": {"rich_text": {}},
+        "Semester": {"select": select("Ganjil", "Genap", "Antara")},
+        "Tahun Ajaran": {"select": select("2025/2026", "2026/2027")},
+    })
+    # Saved at once: a failure below must not lead to a second set.
+    ids["offerings"] = offerings
+    IDS_FILE.write_text(json.dumps(ids, indent=2) + "\n")
+    logs = create_db(page, "Lecture Logs (UJI)", {
+        "Log": {"title": {}},
+        "Offering": {"relation": {"data_source_id": offerings, "dual_property": {}}},
+        "Tanggal": {"date": {}}, "Pertemuan ke-": {"number": {}},
+        "Link Materi": {"url": {}}, "Rekaman": {"url": {}},
+        "Status": {"select": select("Terjadwal", "Terlaksana", "Diganti", "Ditunda", "Libur", "Arsip")},
+        "Done": {"checkbox": {}}, "Topik": {"rich_text": {}}, "Catatan Singkat": {"rich_text": {}},
+        "Mode": {"select": select("Luring", "Daring", "Hybrid", "Asinkron")}, "Ada Tugas": {"checkbox": {}},
+    })
+    ids["logs"] = logs
+    IDS_FILE.write_text(json.dumps(ids, indent=2) + "\n")
+    print("ok    databases created")
+
+    courses = {}
+    for name, group, state, schedule, room, size, link in [
+        ("Gelombang Contoh", "A", "Aktif", "Senin 09.00-11.30", "Ruang Fiktif 1", 40, "https://example.com/kelas"),
+        ("Medan Senin Fiktif", None, "Aktif", "Rabu pagi, lihat pengumuman", "", None, None),
+        ("Statistika Lama Contoh", "B", "Selesai", "", "Ruang Fiktif 2", 25, None),
+    ]:
+        courses[name] = new_row(offerings, {
+            "Offering": {"title": text(name)}, "Kelas": {"select": {"name": group} if group else None},
+            "Status": {"select": {"name": state}}, "Jadwal": {"rich_text": text(schedule)},
+            "Ruang": {"rich_text": text(room)}, "Jumlah Mahasiswa": {"number": size},
+            "Classroom": {"url": link}, "Drive Semester": {"url": link}})["id"]
+
+    def at(days, clock=None):
+        day = date.today() + timedelta(days=days)
+        return f"{day}T{clock}:00+07:00" if clock else str(day)
+
+    wave, field, old = courses
+    monday = -date.today().weekday()
+    # course, number, start, end, status, topic, note
+    seed = [
+        (wave, 1, at(monday - 14, "09:00"), at(monday - 14, "11:30"), "Terlaksana", "Pengantar", "Lancar."),
+        (wave, 2, at(monday - 7, "09:00"), at(monday - 7, "11:30"), "Terjadwal", "Superposisi", ""),
+        (wave, 3, at(monday, "09:00"), at(monday, "11:30"), "Terlaksana", "Pemantulan", "Baris satu.\nBaris dua."),
+        (wave, 4, at(0, "00:00"), at(0, "00:30"), None, "Tengah malam, status kosong", ""),
+        (wave, 5, at(1, "09:00"), at(1, "11:30"), "Terjadwal", "Pembiasan", ""),
+        (field, 1, at(monday), at(monday + 4), "Terjadwal", "Rentang lima hari", ""),
+        (field, 2, at(2), None, "Terjadwal", "Tanpa jam", ""),
+        (field, 3, at(3, "13:00"), None, "Ditunda", "Tanpa jam selesai", ""),
+        (field, 4, at(monday + 7, "08:00"), at(monday + 9, "17:00"), "Terjadwal", "Berjam, lintas hari", ""),
+        (field, 5, None, None, "Terjadwal", "Tanpa tanggal", ""),
+        (old, 1, at(-200, "10:00"), at(-200, "12:00"), "Arsip", "Sudah diarsipkan", ""),
+        (old, None, at(-190, "10:00"), at(-190, "12:00"), "Libur", "", ""),
+    ]
+    for course, number, start, end, state, topic, note in seed:
+        new_row(logs, {
+            "Log": {"title": text(f"{course} {number or ''}".strip())},
+            "Offering": {"relation": [{"id": courses[course]}]},
+            "Tanggal": {"date": {"start": start, "end": end} if start else None},
+            "Pertemuan ke-": {"number": number}, "Status": {"select": {"name": state} if state else None},
+            "Done": {"checkbox": state == "Terlaksana"}, "Topik": {"rich_text": text(topic)},
+            "Catatan Singkat": {"rich_text": text(note)}, "Mode": {"select": {"name": "Luring"}}})
+    print(f"ok    seeded {len(courses)} offerings and {len(seed)} logs")
+
+
+def prove_lectures():
+    ids = test_ids("logs", "offerings")
+    logs = ids["logs"]
+    names = ["Log", "Offering", "Tanggal", "Status", "Done", "Topik", "Catatan Singkat", "Mode", "Ada Tugas"]
+
+    def rows():
+        body = {"page_size": 100, "result_type": "page"}
+        found = api("POST", f"data_sources/{logs}/query", body, [("filter_properties", n) for n in names])["results"]
+        return {r["id"]: r["properties"] for r in found}
+
+    def wait(label, done, limit=45):
+        start = time.monotonic()
+        while time.monotonic() - start < limit:
+            if done(rows()):
+                return print(f"ok    {label} after {time.monotonic() - start:.1f}s")
+            time.sleep(0.5)
+        sys.exit(f"FAIL  {label}: not within {limit}s")
+
+    def plain(prop):
+        return "".join(t["plain_text"] for t in prop["rich_text"])
+
+    schema = api("GET", f"data_sources/{logs}")["properties"]
+    print(f"info  types: { {n: schema[n]['type'] for n in names} }")
+    course = api("POST", f"data_sources/{ids['offerings']}/query", {"page_size": 1, "result_type": "page"})["results"][0]
+    pid = new_row(logs, {"Log": {"title": text("Probe")}, "Offering": {"relation": [{"id": course["id"]}]},
+                         "Status": {"select": {"name": "Terjadwal"}}, "Done": {"checkbox": False}})["id"]
+    read = lambda: api("GET", f"pages/{pid}")["properties"]
+    write = lambda props: api("PATCH", f"pages/{pid}", {"properties": props})["properties"]
+
+    for label, start, end in [
+        ("time and end", "2026-12-28T09:00:00+07:00", "2026-12-28T11:30:00+07:00"),
+        ("time in UTC", "2026-12-28T02:00:00Z", "2026-12-28T04:30:00Z"),
+        ("time, no end", "2026-12-28T09:00:00+07:00", None), ("day", "2026-12-28", None),
+        ("days", "2026-12-28", "2027-01-01"),
+        ("times over days", "2026-12-28T09:00:00+07:00", "2026-12-30T17:00:00+07:00"),
+        ("until midnight", "2026-12-31T22:00:00+07:00", "2027-01-01T00:00:00+07:00"),
+    ]:
+        write({"Tanggal": {"date": {"start": start, "end": end}}})
+        print(f"info  Tanggal, {label}: {read()['Tanggal']['date']}")
+    write({"Tanggal": {"date": None}})
+    print(f"info  Tanggal, empty: {read()['Tanggal']['date']}")
+
+    before = read()
+    answer = write({"Status": {"select": {"name": "Terlaksana"}}, "Done": {"checkbox": True},
+                    "Catatan Singkat": {"rich_text": text("Satu.\nDua.")}})
+    after = read()
+    expect("a write answers with the new values", answer["Status"]["select"]["name"] == "Terlaksana"
+           and plain(answer["Catatan Singkat"]) == "Satu.\nDua." and answer["Done"]["checkbox"] is True)
+    expect("properties that were not sent stay", all(before[n] == after[n] for n in ("Log", "Offering", "Topik", "Mode")))
+    wait("query shows the write", lambda r: pid in r and r[pid]["Status"]["select"]["name"] == "Terlaksana")
+    write({"Status": {"select": {"name": "Terlaksana"}}, "Done": {"checkbox": True}})
+    expect("the same write twice changes nothing", read() == after)
+
+    write({"Topik": {"rich_text": text("T")}, "Mode": {"select": {"name": "Daring"}}, "Ada Tugas": {"checkbox": True}})
+    now = write({"Topik": {"rich_text": []}, "Mode": {"select": None}, "Status": {"select": None},
+                 "Ada Tugas": {"checkbox": False}, "Catatan Singkat": {"rich_text": []}})
+    expect("every writable property can be emptied", now["Topik"]["rich_text"] == now["Catatan Singkat"]["rich_text"] == []
+           and now["Mode"]["select"] is now["Status"]["select"] is None and now["Ada Tugas"]["checkbox"] is False)
+
+    # Neighbours differ in format, or Notion would join them.
+    parts = [{"text": {"content": f"{i} "}, "annotations": {"bold": i % 2 == 0}} for i in range(60)]
+    write({"Catatan Singkat": {"rich_text": parts}})
+    want = "".join(p["text"]["content"] for p in parts)
+    expect("60 formatted pieces come back whole from a page", plain(read()["Catatan Singkat"]) == want)
+    wait("60 formatted pieces come back whole from a query", lambda r: plain(r[pid]["Catatan Singkat"]) == want)
+
+    parts = [part for i in range(30) for part in (
+        {"mention": {"page": {"id": course["id"]}}}, {"text": {"content": f" {i} "}})]
+    write({"Catatan Singkat": {"rich_text": parts}})
+    time.sleep(3)
+    for source, prop in (("page", read()["Catatan Singkat"]), ("query", rows()[pid]["Catatan Singkat"])):
+        kinds = [t["type"] for t in prop["rich_text"]]
+        print(f"info  30 mentions from a {source}: {kinds.count('mention')} mentions, {kinds.count('text')} texts, "
+              f"last text {[t['plain_text'] for t in prop['rich_text'] if t['type'] == 'text'][-1:]}, "
+              f"empty {sum(not t['plain_text'] for t in prop['rich_text'])}, other keys {sorted(set(prop) - {'rich_text'})}")
+
+    try:
+        write({"Status": {"select": {"name": "Tidak Ada di Skema"}}})
+    except ApiError as err:
+        print(f"info  unknown option is refused: {err}")
+    else:
+        # Leave the test schema as it was.
+        found = api("GET", f"data_sources/{logs}")["properties"]["Status"]["select"]["options"]
+        print(f"info  unknown option is accepted, schema now has it: {'Tidak Ada di Skema' in [o['name'] for o in found]}")
+        write({"Status": {"select": None}})
+        keep = [{"id": o["id"]} for o in found if o["name"] != "Tidak Ada di Skema"]
+        api("PATCH", f"data_sources/{logs}", {"properties": {"Status": {"select": {"options": keep}}}})
+        left = api("GET", f"data_sources/{logs}")["properties"]["Status"]["select"]["options"]
+        expect("test schema restored", [o["name"] for o in left] == [o["name"] for o in schema["Status"]["select"]["options"]])
+
+    api("PATCH", f"pages/{pid}", {"in_trash": True})
+    wait("trashed page left the query", lambda r: pid not in r)
+    expect("trashed page is still readable and says in_trash", api("GET", f"pages/{pid}")["in_trash"] is True)
+    try:
+        write({"Topik": {"rich_text": text("x")}})
+        print("info  a write to a trashed page is accepted")
+    except ApiError as err:
+        print(f"info  a write to a trashed page is refused: {err}")
+    print("done  probe page left in trash")
+
+
+def share_limit(seconds=60):
+    """Two readers at the pace of an engine: one request at a time each. The installed app uses the same token,
+    so this never goes on after a 429."""
+    ids = test_ids("logs", "tasks")
+    token, stop, notes = read_token(), threading.Event(), []
+
+    def reader(name, ds):
+        count, start = 0, time.monotonic()
+        while not stop.is_set() and time.monotonic() - start < seconds:
+            req = urllib.request.Request(f"{API}/data_sources/{ds}/query", method="POST",
+                                         data=json.dumps({"page_size": 1, "result_type": "page"}).encode(),
+                                         headers={"Authorization": f"Bearer {token}", "Notion-Version": VERSION,
+                                                  "Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=65) as res:
+                    res.read()
+                count += 1
+            except urllib.error.HTTPError as err:
+                stop.set()
+                data = json.load(err)
+                notes.append(f"{name}: HTTP {err.code} after {count} requests, {time.monotonic() - start:.1f}s, "
+                             f"Retry-After {err.headers.get('Retry-After')}, {(data.get('additional_data') or {})}")
+                return
+        notes.append(f"{name}: {count} requests in {time.monotonic() - start:.1f}s without a 429")
+
+    threads = [threading.Thread(target=reader, args=pair) for pair in (("tasks", ids["tasks"]), ("logs", ids["logs"]))]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    print("\n".join(f"info  {note}" for note in notes))
+
+
 if __name__ == "__main__":
     command, *args = sys.argv[1:] or ["help"]
     try:
@@ -301,6 +536,12 @@ if __name__ == "__main__":
             setup(args[0])
         elif command == "prove" and not args:
             prove()
+        elif command == "setup-lectures" and not args:
+            setup_lectures()
+        elif command == "prove-lectures" and not args:
+            prove_lectures()
+        elif command == "share-limit" and not args:
+            share_limit()
         else:
             sys.exit(__doc__)
     except ApiError as err:

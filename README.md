@@ -25,10 +25,11 @@ Semua data di gambar fiktif.
 | `/` atau `⌘F` | Cari |
 | `⌘1` sampai `⌘6` | Buka Inbox, Hari ini, Mendatang, Menunggu, Semua, Selesai |
 | `⌘7` dan `⌘8` | Semua area, semua proyek |
+| `⌘9` | [Kuliah](#kuliah), jika dinyalakan |
 | `C` | Ganti antara daftar, kanban (hanya di Hari ini), dan kalender |
 | `←` `→` / `⇧←` `⇧→` | Di kanban: pindah kolom / geser tugas ke kolom sebelah |
 | `⌘K` | Semua perintah |
-| `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Google Calendar, Todoist |
+| `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Kuliah, Google Calendar, Todoist |
 | `⌘Z` | Urungkan |
 | `⌘O` | Buka page di Notion |
 | `⌘/` | Daftar semua pintasan, juga ada di menu Help |
@@ -78,8 +79,8 @@ Kata yang dikenali disorot. Backspace tepat setelahnya mengembalikan kata itu ke
 
 ### Status koneksi
 
-Notion punya baris sendiri di kiri bawah, begitu juga Todoist dan Google Calendar jika dinyalakan di Pengaturan (`⌘,`).
-Klik untuk melihat rinciannya.
+Notion punya baris sendiri di kiri bawah, begitu juga Kuliah, Todoist, dan Google Calendar jika dinyalakan di Pengaturan (`⌘,`).
+Klik untuk melihat rinciannya. Panah di sebelah "Koneksi" melipat daftarnya. Yang Offline atau Gagal tetap tampil.
 
 | Status | Artinya |
 | :--- | :--- |
@@ -108,6 +109,50 @@ Klik untuk melihat rinciannya.
 - Menyelesaikan atau memindahkan induk di Picu ikut berlaku untuk subtugas yang masih aktif. `⌘Z` mengembalikan semuanya.
   Jika induk diselesaikan di Notion, subtugas tetap aktif.
 - Tugas berulang berikutnya dibuat tanpa subtugas.
+
+## Kuliah
+
+Halaman untuk mencatat perkuliahan. Pertemuan dan mata kuliahnya berasal dari dua database Notion, Lecture Logs dan Course
+Offerings. Fitur ini mati sejak awal. Untuk menyalakannya:
+
+1. Beri connection Picu akses ke kedua database itu di Notion: menu `•••`, **Connections**.
+2. Saat Picu tertutup, tambahkan data source ID keduanya ke `config.json`:
+
+   ```json
+   "lectures": { "logs": "ID_LECTURE_LOGS", "offerings": "ID_COURSE_OFFERINGS" }
+   ```
+
+3. Buka Picu, lalu nyalakan Kuliah di Pengaturan (`⌘,`), atau lewat `⌘K`, "Halaman Kuliah".
+
+Selesai mengajar: `⌘9`, `X`, tulis catatan, `Enter`. Pertemuan yang baru selesai sudah terpilih saat halaman dibuka.
+
+| Tombol | Fungsi |
+| :--- | :--- |
+| `↑` `↓` atau `J` `K` | Berpindah |
+| `C` | Ganti tab: Pekan ini, Belum terlaksana, Mata kuliah |
+| `←` `→` | Pekan sebelumnya atau berikutnya, di tab Pekan ini |
+| `X` | Tandai `Terlaksana` dan buka kolom catatan. Pada yang sudah `Terlaksana`: kembali ke `Terjadwal`, catatannya tetap ada |
+| `Enter` / `⇧Enter` di catatan | Simpan / baris baru |
+| `Esc` di catatan | Tutup tanpa menyimpan catatan. Statusnya tetap `Terlaksana` |
+| `E` atau `Enter` | Edit topik, catatan, status, dan mode |
+| `G` | Buat tugas dari pertemuan. `Ada Tugas` tercentang setelah tugasnya tersimpan |
+| `⌘O` | Buka page di Notion |
+| `⌘Z` | Urungkan aksi terakhir, baik pada tugas maupun kuliah |
+
+- Pekan ini: pertemuan per hari. "Belum dicatat" di atasnya memuat yang sudah lewat dan masih `Terjadwal`.
+- Belum terlaksana: semua pertemuan berstatus `Terjadwal`, `Ditunda`, atau kosong dari pekan mana pun, juga yang tanpa tanggal.
+- Mata kuliah: kartu untuk tiap mata kuliah yang `Status`-nya `Aktif` di Course Offerings.
+- Judul pertemuan sama dengan judul page-nya di Notion. Mata kuliahnya menjadi label berwarna, seperti area pada tugas.
+- Pada jam selesai muncul satu notifikasi. Klik untuk membuka pertemuannya. Pertemuan tanpa jam selesai, atau yang
+  berlangsung beberapa hari, tidak diingatkan.
+- Picu hanya mengubah status, topik, catatan, mode, dan `Ada Tugas`. `Done` mengikuti status. Membuat pertemuan, menghapusnya,
+  dan mengganti tanggalnya dilakukan di Notion.
+- Mengubah topik atau catatan dari Picu menghapus format teksnya di Notion, misalnya huruf tebal dan tautan.
+- Jika catatan yang sama diubah di Notion dan di Picu, yang dari Picu dipakai. Teks yang tertimpa ada di rincian status.
+- Perubahan di Notion muncul paling lama 5 menit saat jendela terlihat, atau 15 menit di latar belakang.
+
+Saat dimatikan, catatan yang belum terkirim tetap tersimpan di Mac ini dan dikirim setelah fitur dinyalakan lagi. Gangguan
+pada Kuliah tidak memengaruhi sinkronisasi tugas.
 
 ## Todoist
 
@@ -209,6 +254,7 @@ Buka otomatis saat login: Pengaturan (`⌘,`), "Buka Picu saat login". Picu akan
 | Apa | Di mana |
 | :--- | :--- |
 | Database lokal | `~/Library/Application Support/id.picu.desktop/picu.db` |
+| Database lokal Kuliah, jika dinyalakan | `~/Library/Application Support/id.picu.desktop/lectures.db` |
 | ID database Notion, pintasan, project Todoist, dan nama kalender | `~/Library/Application Support/id.picu.desktop/config.json` |
 | Cadangan Notion sebelum Picu mulai menulis (JSON) | `~/Library/Application Support/id.picu.desktop/backup/` |
 | Data database uji | `~/Library/Application Support/id.picu.desktop/uji/` |
@@ -217,12 +263,12 @@ Buka otomatis saat login: Pengaturan (`⌘,`), "Buka Picu saat login". Picu akan
 | Buka saat login | `~/Library/LaunchAgents/id.picu.desktop.login.plist` |
 
 Menghapus `picu.db` (beserta `picu.db-wal` dan `picu.db-shm`, saat Picu tertutup) aman hanya jika status Notion di kiri bawah "Terhubung": semua tugas ditarik ulang dari Notion.
-Perubahan yang masih "menunggu" hanya ada di berkas itu.
+Perubahan yang masih "menunggu" hanya ada di berkas itu. Hal yang sama berlaku untuk `lectures.db` dan status Kuliah.
 
 Catatan tentang item mana milik tugas mana di Todoist juga hanya ada di sana. Jika `picu.db` dihapus, atau diganti
 cadangan lama, item di Todoist bisa ganda. Hapus dulu isi project "Picu" di Todoist sebelum menyalakannya lagi.
 
-Membuat cadangan baru kedua database (hanya membaca Notion; isi page di bawah property tidak ikut):
+Membuat cadangan baru semua database (hanya membaca Notion; isi page di bawah property tidak ikut):
 
 ```bash
 python3 dev/production.py backup

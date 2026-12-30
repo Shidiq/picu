@@ -5,12 +5,18 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
 
+use picu_core::lectures::Lectures;
 use picu_core::{App, Store};
 use serde_json::{Value, json};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = PathBuf::from(std::env::var("PICU_DB")?);
     let mut app = App::new(Store::open(&path)?);
+    // The Kuliah page is on if its database lies next to the other one.
+    let lectures = path.with_file_name("lectures.db");
+    if lectures.exists() {
+        app.set_lectures(Some(Lectures::open(&lectures)?));
+    }
     let listener = TcpListener::bind("127.0.0.1:1421")?;
     println!("http://127.0.0.1:1421");
     for stream in listener.incoming() {

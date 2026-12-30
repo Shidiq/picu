@@ -1,4 +1,4 @@
-//! Local notifications for tasks due at a time of day. macOS holds the schedule itself,
+//! Local notifications for tasks due at a time of day, and for lectures that end. macOS holds the schedule itself,
 //! so they arrive on time without a timer here, and even after Picu quits.
 
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -15,6 +15,7 @@ use objc2_user_notifications::{
     UNUserNotificationCenter, UNUserNotificationCenterDelegate,
 };
 use picu_core::Reminder;
+use picu_core::lectures::REMINDER as LECTURE;
 use tauri::AppHandle;
 
 /// macOS keeps a limited number of pending notifications. The rest follow as these pass.
@@ -48,12 +49,18 @@ define_class!(
         fn clicked(
             &self,
             _: &UNUserNotificationCenter,
-            _: &UNNotificationResponse,
+            response: &UNNotificationResponse,
             done: &DynBlock<dyn Fn()>,
         ) {
             if let Some(app) = APP.get() {
                 let handle = app.clone();
-                let _ = app.run_on_main_thread(move || crate::show(&handle));
+                let id = response.notification().request().identifier().to_string();
+                let _ = app.run_on_main_thread(move || {
+                    crate::show(&handle);
+                    if let Some(lecture) = id.strip_prefix(LECTURE) {
+                        crate::lectures::clicked(&handle, lecture);
+                    }
+                });
             }
             done.call(());
         }
@@ -123,11 +130,11 @@ pub fn schedule(mut reminders: Vec<Reminder>) {
     center.requestAuthorizationWithOptions_completionHandler(options, &answered);
 }
 
-/// The task ID is the identifier, so a moved task replaces its earlier notification.
+/// The ID is the identifier, so a moved task or lecture replaces its earlier notification.
 fn request(reminder: &Reminder) -> Retained<UNNotificationRequest> {
     let content = UNMutableNotificationContent::new();
     content.setTitle(&NSString::from_str(&reminder.title));
-    content.setBody(&NSString::from_str(&format!("Jatuh tempo pukul {}", reminder.at.format("%H.%M"))));
+    content.setBody(&NSString::from_str(&reminder.body));
     content.setSound(Some(&UNNotificationSound::defaultSound()));
     content.setThreadIdentifier(ns_string!("due"));
     let at = NSDateComponents::new();

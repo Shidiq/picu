@@ -1,8 +1,8 @@
 <script lang="ts">
-  // Every keyboard shortcut. Keep it in step with the key handlers in App, Composer and Editor.
+  // Every keyboard shortcut. Keep it in step with the key handlers in App, Composer, Editor and Lectures.
   import { shortcut } from './backend.ts'
 
-  let { onclose }: { onclose: () => void } = $props()
+  let { kuliah, onclose }: { kuliah: boolean; onclose: () => void } = $props()
 
   let dialog: HTMLDialogElement
   let quickAdd = $state('')
@@ -11,7 +11,26 @@
   shortcut().then((keys) => (quickAdd = keys), () => (quickAdd = 'tidak aktif'))
 
   /** What it does, then the keys; each string is one way to do it. */
-  const groups: { name: string; keys: [string, ...string[]][] }[] = $derived([
+  type Group = { name: string; keys: [string, ...string[]][] }
+
+  const LECTURES: Group = {
+    name: 'Di Kuliah',
+    keys: [
+      ['Buka Kuliah', '⌘9'],
+      ['Berpindah', '↑ ↓', 'J K'],
+      ['Ganti antara pekan ini, belum terlaksana, dan mata kuliah', 'C'],
+      ['Pekan sebelumnya, pekan berikutnya', '← →'],
+      ['Tandai Terlaksana lalu tulis catatan, atau kembalikan ke Terjadwal', 'X'],
+      ['Simpan catatan', 'Enter'],
+      ['Baris baru di catatan', '⇧Enter'],
+      ['Tutup catatan tanpa menyimpan', 'Esc'],
+      ['Edit topik, catatan, status, dan mode', 'E', 'Enter'],
+      ['Buat tugas dari pertemuan', 'G'],
+      ['Buka di Notion', '⌘O'],
+    ],
+  }
+
+  const groups: Group[] = $derived([
     {
       name: 'Umum',
       keys: [
@@ -42,6 +61,8 @@
         ['Buka di Notion', '⌘O'],
       ],
     },
+    // Like the page itself, shown only while it is switched on.
+    ...(kuliah ? [LECTURES] : []),
     {
       name: 'Saat menulis',
       keys: [

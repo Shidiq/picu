@@ -3,12 +3,14 @@
 
   python3 dev/production.py compare [ids.json]    pull with Picu's read-only mode into a temporary
                                                   database, read the same rows independently, compare
-  python3 dev/production.py backup [ids.json]     save the schema and every row of both databases as JSON
+  python3 dev/production.py compare-lectures [ids.json]
+                                                  the same for the lectures ("logs" and "offerings" in ids.json)
+  python3 dev/production.py backup [ids.json]     save the schema and every row of all databases as JSON
   python3 dev/production.py add-properties [ids.json]
                                                   add the empty properties Picu needs and Notion lacks (NEW)
                                                   to the tasks, after checking today's backup against Notion
 
-Prints counts and field names only, never the content of a task.
+Prints counts and field names only, never the content of a task or a lecture.
 """
 
 import json
@@ -30,6 +32,14 @@ NEW = {"Client ID": "rich_text", "Recurrence": "rich_text", "Parent task": "rela
 FIELDS = {"title": ("Nama Task", "title"), "status": ("Status", "status"), "done": ("Done", "checkbox"),
           "due": ("Due Date", "date"), "priority": ("Prioritas", "select"), "projects": ("Project", "relation"),
           "tags": ("Tags", "multi_select"), "note": ("Catatan", "rich_text")}
+LOG = {"title": ("Log", "title"), "offering": ("Offering", "relation"), "date": ("Tanggal", "date"),
+       "number": ("Pertemuan ke-", "number"), "material": ("Link Materi", "url"), "status": ("Status", "select"),
+       "topic": ("Topik", "rich_text"), "note": ("Catatan Singkat", "rich_text"), "mode": ("Mode", "select"),
+       "assignment": ("Ada Tugas", "checkbox")}
+OFFERING = {"name": ("Offering", "title"), "class": ("Kelas", "select"), "status": ("Status", "select"),
+            "schedule": ("Jadwal", "rich_text"), "room": ("Ruang", "rich_text"),
+            "students": ("Jumlah Mahasiswa", "number"), "classroom": ("Classroom", "url"),
+            "drive": ("Drive Semester", "url"), "period": ("Periode", "date")}
 
 
 def rows(ds):
@@ -78,7 +88,7 @@ def content(shot, new):
 def backup(ids_file):
     ids = json.loads(Path(ids_file).read_text())
     BACKUPS.mkdir(mode=0o700, exist_ok=True)
-    for name in ("tasks", "projects"):
+    for name in [n for n in ("tasks", "projects", "logs", "offerings") if n in ids]:
         shot = snapshot(ids[name])
         file = BACKUPS / f"{name}-{ids[name][:8]}-{datetime.now():%Y-%m-%d-%H%M%S}.json"
         with open(file, "x", opener=lambda path, flags: os.open(path, flags, 0o600)) as out:
@@ -118,8 +128,8 @@ def instant(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
-def expected(row, field):
-    name, kind = FIELDS[field]
+def expected(row, field, fields=FIELDS):
+    name, kind = fields[field]
     value = row["properties"][name][kind]
     if kind in ("title", "rich_text"):
         return "".join(t["plain_text"] for t in value)
@@ -214,9 +224,74 @@ def compare(ids_file):
     sys.exit(bool(wrong))
 
 
+def compare_lectures(ids_file):
+    ids = json.loads(Path(ids_file).read_text())
+    if not {"logs", "offerings"} <= ids.keys():
+        sys.exit(f'STOP  "logs" and "offerings" are missing in {Path(ids_file).name}')
+    with tempfile.TemporaryDirectory() as folder:
+        env = os.environ | {"PICU_DB": str(Path(folder) / "picu.db"), "PICU_IDS": str(Path(ids_file).resolve())}
+        subprocess.run(["cargo", "run", "-q", "--release", "-p", "picu-cli", "--", "lectures"], cwd=ROOT, env=env,
+                       check=True, stdout=subprocess.DEVNULL)
+        con = sqlite3.connect(Path(folder) / "lectures.db")
+        logs = {i: json.loads(b) for i, b in con.execute("SELECT id, base FROM logs WHERE hidden IS NULL")}
+        offerings = {i: json.loads(j) for i, j in con.execute("SELECT id, json FROM offerings")}
+        waiting = con.execute("SELECT count(*) FROM logs WHERE patch <> '{}' OR sent IS NOT NULL").fetchone()[0]
+        con.close()
+
+    def here(value):
+        if isinstance(value, dict):
+            return instant(value["start"]), instant(value["end"])
+        return value
+
+    def there(row, field, fields):
+        value = expected(row, field, fields)
+        return (value[0] if value else None) if field == "offering" else value
+
+    wrong, found = Counter(), {}
+    for name, local, fields in (("logs", logs, LOG), ("offerings", offerings, OFFERING)):
+        _, found[name] = rows(ids[name])
+        remote = {r["id"]: r for r in found[name]}
+        print(f"{name:<10}Notion {len(remote)}, Picu {len(local)}")
+        for i in remote.keys() & local.keys():
+            wrong.update(f"{name}.{f}" for f in fields if there(remote[i], f, fields) != here(local[i].get(f)))
+        wrong[f"{name} only in Notion"] = len(remote.keys() - local.keys())
+        wrong[f"{name} only in Picu"] = len(local.keys() - remote.keys())
+        for value, count in Counter(expected(r, "status", fields) for r in found[name]).most_common():
+            print(f"  {value or '(empty)'}: Notion {count}, Picu {sum(l['status'] == value for l in local.values())}")
+    wrong["changes waiting to be sent"] = waiting
+    wrong = {k: v for k, v in wrong.items() if v}
+    print(f"differences  {wrong or 'none'}")
+
+    prop = lambda r, name, kind: r["properties"][name][kind]
+    dates = [prop(r, "Tanggal", "date") for r in found["logs"]]
+    timed = [d for d in dates if d and len(d["start"]) > 10]
+    day = lambda s: datetime.fromisoformat(s).astimezone().date()
+    plain = lambda t: t["type"] == "text" and not t["href"] and not any(
+        v is True for v in t["annotations"].values()) and t["annotations"]["color"] == "default"
+    print("worth knowing")
+    for label, count in {
+        "lectures without a date": sum(not d for d in dates),
+        "lectures without a time of day": sum(bool(d) for d in dates) - len(timed),
+        "lectures with a start but no end time": sum(not d["end"] for d in timed),
+        "lectures over several days": sum(bool(d and d["end"]) and day(d["start"]) != day(d["end"]) for d in dates),
+        "Done does not follow Status": sum(
+            prop(r, "Done", "checkbox") != (expected(r, "status", LOG) == "Terlaksana") for r in found["logs"]),
+        "topics or notes with formatting or links": sum(
+            not all(map(plain, prop(r, "Topik", "rich_text") + prop(r, "Catatan Singkat", "rich_text")))
+            for r in found["logs"]),
+        "topics or notes long enough to be cut off": sum(
+            max(len(prop(r, "Topik", "rich_text")), len(prop(r, "Catatan Singkat", "rich_text"))) >= 25
+            for r in found["logs"]),
+        "lectures without exactly one course": sum(len(prop(r, "Offering", "relation")) != 1 for r in found["logs"]),
+        "active courses": sum(expected(r, "status", OFFERING) == "Aktif" for r in found["offerings"]),
+    }.items():
+        print(f"  {label}: {count}")
+    sys.exit(bool(wrong))
+
+
 if __name__ == "__main__":
     command, *args = sys.argv[1:] or ["help"]
-    commands = {"compare": compare, "backup": backup, "add-properties": add_properties}
+    commands = {"compare": compare, "compare-lectures": compare_lectures, "backup": backup, "add-properties": add_properties}
     if command not in commands or len(args) > 1:
         sys.exit(__doc__)
     try:
