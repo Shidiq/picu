@@ -124,11 +124,13 @@ pub enum Command {
     Refresh,
 }
 
-/// A complete due date: no `date` clears it, no `time` makes it all-day.
+/// A complete due date: no `date` clears it, no `time` makes it all-day. `end` is the last of several whole days, and
+/// means nothing next to a `time`.
 #[derive(Clone, Debug, Deserialize)]
 pub struct When {
     date: Option<NaiveDate>,
     time: Option<String>,
+    end: Option<NaiveDate>,
 }
 
 impl Command {
@@ -182,6 +184,8 @@ struct Row {
     task: Task,
     date: Option<NaiveDate>,
     time: Option<String>,
+    /// The last day of a range, which is its deadline.
+    until: Option<NaiveDate>,
     /// The repetition in words, or as written when it is not understood. Empty if there is none.
     repeats: String,
     /// Shown right below its parent.
@@ -443,15 +447,11 @@ impl App {
                     if let Some(priority) = priority {
                         f.priority = Some(priority).filter(|p| !p.is_empty());
                     }
-                    if let Some(When { date, time }) = due {
-                        let time = parse_clock(time);
-                        if time.is_none()
-                            && f.due.as_ref().and_then(Due::local).is_some_and(|d| d.1.is_some())
-                        {
-                            // `reschedule` would keep the old time.
-                            f.due = None;
+                    if let Some(When { date, time, end }) = due {
+                        match (date, parse_clock(time)) {
+                            (Some(date), None) => f.set_due(Some(Due::days(date, end))),
+                            (date, time) => f.reschedule(date, time),
                         }
-                        f.reschedule(date, time);
                     }
                     if let Some(rule) = repeat {
                         if let (Some(rule), None) = (&rule, &f.due) {
@@ -680,6 +680,7 @@ fn row(task: Task) -> Row {
     Row {
         date: due.map(|(date, _)| date),
         time: due.and_then(|(_, time)| time).map(clock),
+        until: task.fields.due.as_ref().and_then(Due::until),
         repeats: repeats.unwrap_or_else(|()| task.fields.recurrence.clone()),
         nested: false,
         parent_title: None,
@@ -890,6 +891,43 @@ mod tests {
         assert_eq!(set(json!({ "due": { "date": "2030-01-01", "time": null } })), all_day);
         let none = (Value::Null, Value::Null, json!("Not started"));
         assert_eq!(set(json!({ "due": { "date": null, "time": null } })), none);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn the_form_sets_changes_and_clears_a_range() {
+        let (mut app, path) = app();
+        let id =
+            call(&mut app, json!({ "cmd": "add", "text": "a", "view": { "kind": "inbox" } }))["id"].clone();
+        let row = |app: &mut App| {
+            let row = view(app, "inbox").remove(0);
+            json!([row["date"], row["until"], row["time"]])
+        };
+        for (due, expected) in [
+            (json!({ "date": "2030-01-01", "end": "2030-01-22" }), json!(["2030-01-01", "2030-01-22", null])),
+            // The form is complete: both days are taken as they are.
+            (json!({ "date": "2030-01-05", "end": "2030-01-20" }), json!(["2030-01-05", "2030-01-20", null])),
+            (json!({ "date": "2030-01-05", "end": "2030-01-05" }), json!(["2030-01-05", null, null])),
+            (json!({ "date": "2030-01-05", "end": "2030-01-20" }), json!(["2030-01-05", "2030-01-20", null])),
+            (json!({ "date": "2030-01-05", "end": null }), json!(["2030-01-05", null, null])),
+            // A time and an end do not go together.
+            (
+                json!({ "date": "2030-01-05", "time": "14:00", "end": "2030-01-20" }),
+                json!(["2030-01-05", null, "14:00"]),
+            ),
+            (json!({ "date": "2030-01-05", "end": "2030-01-20" }), json!(["2030-01-05", "2030-01-20", null])),
+        ] {
+            call(&mut app, json!({ "cmd": "update", "id": id, "due": due }));
+            assert_eq!(row(&mut app), expected, "{due}");
+        }
+        // Saving other fields leaves it alone, and rescheduling keeps the deadline.
+        call(&mut app, json!({ "cmd": "update", "id": id, "title": "b" }));
+        call(&mut app, json!({ "cmd": "reschedule", "ids": [id], "date": "2030-01-08", "time": null }));
+        assert_eq!(row(&mut app), json!(["2030-01-08", "2030-01-20", null]));
+        call(&mut app, json!({ "cmd": "undo" }));
+        assert_eq!(row(&mut app), json!(["2030-01-05", "2030-01-20", null]));
+        call(&mut app, json!({ "cmd": "update", "id": id, "due": { "date": null } }));
+        assert_eq!(row(&mut app), json!([null, null, null]));
         std::fs::remove_file(path).unwrap();
     }
 

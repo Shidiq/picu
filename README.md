@@ -39,7 +39,7 @@ Panduan singkatnya ada di menu Help, "Tutorial".
 ### Daftar, kanban, dan kalender
 
 - Warna kotak centang menunjukkan prioritas: merah Tinggi, kuning Sedang, biru Rendah. Tanggal merah berarti terlambat,
-  hijau berarti hari ini.
+  hijau berarti deadline-nya hari ini.
 - Arahkan kursor ke tugas untuk tombol edit, jadwal ulang, pindah proyek, dan buka di Notion. Klik dua kali juga membuka
   form edit.
 - Setiap daftar bisa disaring menurut prioritas, deadline, dan kategori (area, proyek, atau tag), lalu diurutkan.
@@ -50,6 +50,9 @@ Panduan singkatnya ada di menu Help, "Tutorial".
   selalu menjadi `Backlog`. `Delegate` dan `Decluter` diatur lewat form edit.
 - `C` mengganti tampilan. Dari Hari ini dan Mendatang, kalender menampilkan semua tugas aktif yang
   bertanggal. Tombol "tanpa tanggal" membuka tugas yang tidak muncul di kisi.
+- Tugas bisa punya rentang tanggal: isi "Sampai" di form edit, atau tanggal akhir di Notion. Tugas itu ada di Hari ini sejak
+  hari pertama, dan baru terlambat setelah hari terakhir. `T` hanya menggeser hari pertamanya. Jika tanggal barunya
+  sampai di hari terakhir atau sesudahnya, yang tersisa hanya tanggal baru itu. Rentang tidak punya jam.
 
 <img src="docs/board.png" width="980" alt="Kanban Hari ini: kartu tugas di kolom Backlog, In progress, dan Waiting for, serta kolom Selesai untuk melepas tugas">
 
@@ -94,6 +97,7 @@ Klik untuk melihat rinciannya. Panah di sebelah "Koneksi" melipat daftarnya. Yan
 - Menyelesaikan tugas berulang membuat satu tugas baru dengan tanggal berikutnya, baik diselesaikan di Picu
   maupun di Notion. Yang lama tetap Done sebagai riwayat. Isi page (di bawah property) tidak ikut disalin.
 - Tanggal berikutnya selalu setelah hari ini, jadi tugas yang lama terlambat tidak menumpuk.
+- Rentang tanggal dipindahkan utuh ke tanggal berikutnya.
 - Mengurungkan atau membuka lagi di Picu juga membatalkan tugas baru itu, kecuali sudah kamu ubah.
 - Status `Delegate` dan `Decluter` menghentikan pengulangan. Mengosongkan "Berulang" di form edit juga.
 - `tiap tanggal 31` jatuh di hari terakhir pada bulan yang lebih pendek.

@@ -374,7 +374,11 @@ impl Store {
         match view {
             View::Completed => tasks.sort_by_key(|t| std::cmp::Reverse(t.completed_at)),
             _ => tasks.sort_by_cached_key(|t| {
-                let due = t.fields.due.as_ref().and_then(|d| d.local());
+                // The deadline of a range is its last day, so a long one does not cover what is due today.
+                let due = t.fields.due.as_ref().and_then(|d| {
+                    let (date, time) = d.local()?;
+                    Some((d.until().unwrap_or(date), time))
+                });
                 (t.complete, due.is_none(), due, rank(t), t.created_at, t.id.clone())
             }),
         }

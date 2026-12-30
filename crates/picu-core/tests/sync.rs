@@ -554,6 +554,60 @@ async fn views_select_and_order_tasks() {
 }
 
 #[tokio::test]
+async fn a_running_range_is_in_today_and_ordered_by_its_deadline() {
+    let world = World::new().await;
+    let mut store = world.store();
+    let day = |offset| today() + TimeDelta::days(offset);
+    for (name, from, to) in
+        [("berjalan", -2, Some(5)), ("lewat", -9, Some(-1)), ("hari ini", 0, None), ("nanti", 3, Some(4))]
+    {
+        let mut fields = Fields::new(name);
+        fields.set_due(Some(Due::days(day(from), to.map(day))));
+        store.create(fields).unwrap();
+    }
+    let titles = |view: View| -> Vec<String> {
+        store.view(&view, today()).unwrap().into_iter().map(|t| t.fields.title).collect()
+    };
+    assert_eq!(titles(View::Today), ["lewat", "hari ini", "berjalan"]);
+    assert_eq!(titles(View::Upcoming), ["nanti"]);
+    assert_eq!(titles(View::All), ["lewat", "hari ini", "nanti", "berjalan"]);
+}
+
+#[tokio::test]
+async fn a_range_made_here_reaches_notion_and_so_does_its_end() {
+    let world = World::new().await;
+    let (mut store, mut engine) = (world.store(), world.engine());
+    let id = store.create(Fields::new("a")).unwrap();
+    let range = Due::new("2099-01-01", Some("2099-01-22"));
+    store.edit(&id, |f| f.set_due(Some(range.clone()))).unwrap();
+    drain(&mut engine, &store).await;
+    let page_id = store.task(&id).unwrap().unwrap().page_id.unwrap();
+    let date = || world.notion(|n| n.pages[&page_id]["properties"]["Due Date"]["date"].clone());
+    assert_eq!((&date()["start"], &date()["end"]), (&json!("2099-01-01"), &json!("2099-01-22")));
+    engine.pull().await.unwrap();
+    assert_eq!(store.task(&id).unwrap().unwrap().fields.due, Some(range));
+
+    store.edit(&id, |f| f.reschedule("2099-02-01".parse().ok(), None)).unwrap();
+    drain(&mut engine, &store).await;
+    assert_eq!((&date()["start"], &date()["end"]), (&json!("2099-02-01"), &Value::Null));
+}
+
+#[tokio::test]
+async fn a_repeating_range_moves_as_a_whole_and_can_be_taken_back() {
+    let world = World::new().await;
+    let mut store = world.store();
+    let mut fields = Fields::new("rutin");
+    fields.recurrence = "FREQ=MONTHLY".into();
+    fields.set_due(Some(Due::new("2099-01-01", Some("2099-01-22"))));
+    let id = store.create(fields).unwrap();
+    let undo = store.edit(&id, Fields::complete).unwrap();
+    let next = store.next_of(&id).unwrap().unwrap();
+    assert_eq!(next.fields.due, Some(Due::new("2099-02-01", Some("2099-02-22"))));
+    store.apply(&[(id, undo)]).unwrap();
+    assert_eq!(store.view(&View::Inbox, today()).unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn edit_recovers_an_update_that_failed_after_an_uncertain_send() {
     let world = World::new().await;
     let (mut store, mut engine) = (world.store(), world.engine());

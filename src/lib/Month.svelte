@@ -1,8 +1,9 @@
 <script lang="ts">
   // The open list as a month. Every task of a day is shown, so a busy week is a tall one.
   import type { Task } from './backend.ts'
-  import { addMonths, longLabel, monthDays, monthLabel } from './dates.ts'
+  import { addMonths, longLabel, monthDays, monthLabel, shortLabel } from './dates.ts'
   import Icon from './Icon.svelte'
+  import { deadline } from './list.ts'
 
   let {
     tasks,
@@ -65,7 +66,7 @@
             <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
             <li
               data-id={task.id}
-              class={{ current: task.id === currentId, complete: task.complete, overdue: !task.complete && day < today }}
+              class={{ current: task.id === currentId, complete: task.complete, overdue: !task.complete && deadline(task)! < today }}
               tabindex={task.id === currentId ? 0 : -1}
               aria-current={task.id === currentId}
               title={task.title}
@@ -76,6 +77,7 @@
                 <span class="flag" role="img" aria-label="Prioritas {task.priority}"><Icon name="flag" size={11} /></span>
               {/if}
               {#if task.time}<time>{task.time}</time>{/if}
+              {#if task.until}<time>s.d. {shortLabel(task.until)}</time>{/if}
               {task.title || 'Tanpa judul'}
             </li>
           {/each}

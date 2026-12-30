@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { addDays, addMonths, label, monthDays, nextMonday } from './dates.ts'
+import { addDays, addMonths, label, monthDays, nextMonday, rangeLabel } from './dates.ts'
 
 const today = '2026-12-22' // a Tuesday
 
@@ -10,6 +10,15 @@ test('labels', () => {
     '2026-12-25': 'Jumat', '2026-12-28': 'Senin', '2026-12-29': '29 Des', '2027-01-03': '3 Jan 2027',
   }
   for (const [date, expected] of Object.entries(cases)) assert.equal(label(date, today), expected)
+})
+
+test('ranges', () => {
+  // The formatter puts thin spaces around the dash.
+  const range = (from: string, until: string) => rangeLabel(from, until, today).replace(/\s/g, ' ')
+  assert.equal(range('2026-12-01', '2026-12-24'), '1–24 Des')
+  assert.equal(range('2026-11-30', '2026-12-02'), '30 Nov – 2 Des')
+  assert.equal(range('2027-01-01', '2027-01-22'), '1–22 Jan 2027')
+  assert.equal(range('2026-12-28', '2027-01-05'), '28 Des 2026 – 5 Jan 2027')
 })
 
 test('arithmetic crosses months, years and leap days', () => {

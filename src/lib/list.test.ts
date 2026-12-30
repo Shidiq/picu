@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Task } from './backend.ts'
-import { arrange, categoryName, columns, dueKind, hues, NO_FILTER, type Filter, type Sort } from './list.ts'
+import { arrange, categoryName, columns, deadline, dueKind, dueLabel, hues, NO_FILTER, type Filter, type Sort } from './list.ts'
 
 const today = '2026-12-22'
 const task = (id: string, more: Partial<Task> = {}) =>
-  ({ id, title: id, priority: null, projects: [], tags: [], date: null, nested: false, ...more }) as Task
+  ({ id, title: id, priority: null, projects: [], tags: [], date: null, time: null, until: null, nested: false, ...more }) as Task
 
 const rows = [
   task('c', { date: '2026-12-20', projects: ['p'] }),
@@ -21,6 +21,21 @@ test('due dates', () => {
   const cases = { '2026-12-21': 'overdue', '2026-12-22': 'today', '2026-12-29': 'week', '2026-12-30': 'later' }
   for (const [date, expected] of Object.entries(cases)) assert.equal(dueKind(date, today), expected)
   assert.equal(dueKind(null, today), 'none')
+})
+
+test('a range is late only after its last day', () => {
+  const running = task('r', { date: '2026-12-01', until: '2026-12-31' })
+  assert.equal(deadline(running), '2026-12-31')
+  assert.equal(deadline(task('a', { date: today })), today)
+  assert.equal(deadline(task('a')), null)
+  const kept = (due: Filter['due']) => arrange([running], { ...NO_FILTER, due }, 'default', [], today).length
+  assert.deepEqual([kept('overdue'), kept('today'), kept('week'), kept('later')], [0, 0, 0, 1])
+})
+
+test('due labels', () => {
+  assert.equal(dueLabel(task('a'), today), '')
+  assert.equal(dueLabel(task('a', { date: today, time: '14:00' }), today), 'Hari ini 14:00')
+  assert.equal(dueLabel(task('a', { date: '2026-12-01', until: '2026-12-24' }), today), '1–24 Des')
 })
 
 test('filters combine', () => {

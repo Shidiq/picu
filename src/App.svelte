@@ -43,8 +43,8 @@
     type Task,
     type View,
   } from './lib/backend.ts'
-  import { addDays, daysBetween, label, longLabel, nextMonday } from './lib/dates.ts'
-  import { arrange, columns, DONE, hues, listed, NO_FILTER, type Filter, type Layout, type Sort } from './lib/list.ts'
+  import { addDays, daysBetween, label, longLabel, nextMonday, shortLabel } from './lib/dates.ts'
+  import { arrange, columns, deadline, DONE, dueLabel, hues, listed, NO_FILTER, type Filter, type Layout, type Sort } from './lib/list.ts'
 
   type Dialog =
     | { kind: 'palette' }
@@ -155,12 +155,12 @@
   })
 
   const arranged = $derived(arrange(all, filter, sort, side?.priorities ?? [], today))
-  const overdue = $derived(view.kind === 'today' ? arranged.filter((r) => r.date && r.date < today) : [])
+  const overdue = $derived(view.kind === 'today' ? arranged.filter((r) => r.date && deadline(r)! < today) : [])
   const sections = $derived.by(() => {
     if (view.kind === 'today' && overdue.length) {
       return [
         { name: 'Terlambat', rows: overdue },
-        { name: 'Hari ini', rows: arranged.filter((r) => r.date! >= today) },
+        { name: 'Hari ini', rows: arranged.filter((r) => deadline(r)! >= today) },
       ].filter((s) => s.rows.length)
     }
     if (view.kind === 'upcoming') {
@@ -403,7 +403,7 @@
   async function complete(task: Task) {
     try {
       const { next, unknown_rule } = await call<Completed>({ cmd: 'complete', id: task.id })
-      const when = next?.date && [label(next.date, today), next.time].filter(Boolean).join(' ')
+      const when = next && dueLabel(next, today)
       const after = when
         ? `. Berikutnya ${when}`
         : unknown_rule
@@ -588,9 +588,12 @@
     if (title || !date || recurrence) return null
     const when = [label(date, today), time].filter(Boolean).join(' ')
     const what = tasks.length === 1 ? tasks[0]!.title : `${tasks.length} tugas`
+    // Whole days have no time, so a time ends the range and its deadline goes with it.
+    const range = time ? tasks.find((t) => t.until && !t.time && t.until > date) : undefined
+    const lost = range ? `. Rentang sampai ${shortLabel(range.until!)} dihapus` : ''
     return {
       label: `${longLabel(date)} ${date.slice(0, 4)}${time ? ` ${time}` : ''}`,
-      run: () => run({ cmd: 'reschedule', ids: tasks.map((t) => t.id), date, time }, `Dijadwalkan ${when}: ${what}`),
+      run: () => run({ cmd: 'reschedule', ids: tasks.map((t) => t.id), date, time }, `Dijadwalkan ${when}: ${what}${lost}`),
     }
   }
 

@@ -1,6 +1,6 @@
 // What the open list shows of its rows: filters and order. The core decides which tasks belong to a list.
 import type { Project, Task } from './backend.ts'
-import { daysBetween } from './dates.ts'
+import { daysBetween, label, rangeLabel } from './dates.ts'
 
 export type Due = '' | 'overdue' | 'today' | 'week' | 'later' | 'none'
 export type Layout = 'list' | 'board' | 'calendar'
@@ -17,6 +17,16 @@ export interface Filter {
 
 export const NO_FILTER: Filter = { priority: '', due: '', place: '' }
 
+/** The day after which a task is late: the last one of a range. Nothing else may decide that. */
+export const deadline = (task: Task) => task.until ?? task.date
+
+/** "Besok 14:00", "1–22 Jan". Empty without a date. */
+export function dueLabel(task: Task, today: string): string {
+  if (!task.date) return ''
+  const days = task.until ? rangeLabel(task.date, task.until, today) : label(task.date, today)
+  return task.time ? `${days} ${task.time}` : days
+}
+
 export function dueKind(date: string | null, today: string): Due {
   if (!date) return 'none'
   const days = daysBetween(today, date)
@@ -28,7 +38,7 @@ export function dueKind(date: string | null, today: string): Due {
 export function matches(task: Task, { priority, due, place }: Filter, today: string): boolean {
   return (
     (!priority || (task.priority ?? 'none') === priority) &&
-    (!due || dueKind(task.date, today) === due) &&
+    (!due || dueKind(deadline(task), today) === due) &&
     (!place || (place.startsWith('@') ? task.tags.includes(place.slice(1)) : task.projects.includes(place)))
   )
 }

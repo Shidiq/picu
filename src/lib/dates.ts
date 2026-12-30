@@ -22,6 +22,12 @@ const short = formatter({ day: 'numeric', month: 'short' })
 const shortYear = formatter({ day: 'numeric', month: 'short', year: 'numeric' })
 const long = formatter({ weekday: 'long', day: 'numeric', month: 'long' })
 const monthYear = formatter({ month: 'long', year: 'numeric' })
+const rangeFormatter = (options: Intl.DateTimeFormatOptions) => {
+  const format = new Intl.DateTimeFormat('id-ID', { ...options, timeZone: 'UTC' })
+  return (from: string, until: string) => format.formatRange(parse(from), parse(until))
+}
+const range = rangeFormatter({ day: 'numeric', month: 'short' })
+const rangeYear = rangeFormatter({ day: 'numeric', month: 'short', year: 'numeric' })
 
 /** "Hari ini", "Besok", "Jumat", "25 Des", "3 Jan 2028" */
 export function label(date: string, today: string): string {
@@ -31,6 +37,17 @@ export function label(date: string, today: string): string {
   if (days === -1) return 'Kemarin'
   if (days > 1 && days < 7) return weekday(date)
   return date.slice(0, 4) === today.slice(0, 4) ? short(date) : shortYear(date)
+}
+
+/** "1–22 Jan", "30 Jan – 2 Feb", "28 Des 2026 – 5 Jan 2027" */
+export function rangeLabel(from: string, until: string, today: string): string {
+  // Two different years are always shown.
+  return (until.slice(0, 4) === today.slice(0, 4) ? range : rangeYear)(from, until)
+}
+
+/** "25 Des", whatever the day is relative to today. */
+export function shortLabel(date: string): string {
+  return short(date)
 }
 
 /** "Jumat, 25 Desember" */

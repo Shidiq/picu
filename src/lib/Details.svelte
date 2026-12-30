@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Conflict, Details, Project, Status } from './backend.ts'
-  import { label } from './dates.ts'
+  import { label, rangeLabel } from './dates.ts'
 
   let {
     details,
@@ -46,9 +46,10 @@
     if (typeof value === 'boolean') return value ? 'dicentang' : 'tidak dicentang'
     if (Array.isArray(value)) return value.map((v) => projects.find((p) => p.id === v)?.name ?? v).join(', ')
     if (typeof value === 'object') {
-      const start = String((value as { start: string }).start)
-      if (!start.includes('T')) return label(start, today)
-      return new Date(start).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+      const { start, end } = value as { start: string; end: string | null }
+      if (!start.includes('T')) return end && end > start ? rangeLabel(start, end, today) : label(start, today)
+      const at = (time: string) => new Date(time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' })
+      return end ? `${at(start)} – ${at(end)}` : at(start)
     }
     return String(value)
   }

@@ -82,6 +82,9 @@ Invariants to keep:
   whether the completion came from here or from Notion. A row seen for the first time is never a completion.
   The successor's ID derives from the finished task and the date. Reopening here takes back an untouched successor;
   reopening in Notion trashes nothing.
+- A due date with a later last day is a range: it starts on the first day, and the last one is the deadline. Views select by
+  the start (`shows`); order, lateness, colors and the filter go by the deadline (`Due::until`, and only `deadline` in
+  `lib/list.ts` for the UI). `reschedule` moves the start and never the deadline; only `repeated` moves both.
 - Nothing may take the store lock while the main thread waits on the holder: `refresh` releases it before the tray call.
 - `rows` in `App` is what is on screen, in that order: filtered, sorted, without closed sections. Keys act on
   nothing else, so whatever hides a task must also move `currentId` (`keepCurrent`, `turn`).

@@ -29,6 +29,8 @@ export interface Task {
   /** Local date and time of the due date. */
   date: string | null
   time: string | null
+  /** The last day of a range, which is its deadline. */
+  until: string | null
   /** Shown right below its parent. */
   nested: boolean
   parent_title: string | null
@@ -218,7 +220,8 @@ export type Command =
       projects?: string[]
       /** Empty to make it a task of its own. */
       parent?: string
-      due?: { date: string | null; time: string | null }
+      /** `end` is the last of several whole days, and is ignored next to a time. */
+      due?: { date: string | null; time: string | null; end: string | null }
       repeat?: string
     }
 

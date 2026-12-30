@@ -37,6 +37,7 @@
   let priority = $state(original.priority ?? '')
   let date = $state(original.date ?? '')
   let time = $state(original.time ?? '')
+  let until = $state(original.until ?? '')
   let repeat = $state(original.repeats)
   /** Checked while typing, so saving can refuse without closing the form. */
   let repeatOk = $state(true)
@@ -56,6 +57,7 @@
   let form: HTMLFormElement
   let dateField: HTMLInputElement
   let timeField: HTMLInputElement
+  let untilField: HTMLInputElement
 
   // Options that are not in the schema stay selectable instead of vanishing.
   const withCurrent = (options: string[], current: string[]) => [
@@ -84,10 +86,11 @@
   }
 
   function clearDue() {
-    date = time = ''
+    date = time = until = ''
     // Something half-typed is already empty to Svelte, so the fields are cleared directly. WebKit judges a field before it
     // is empty and keeps calling it invalid, which stops the form from saving. The second time it looks again.
-    for (const field of [dateField, timeField, dateField, timeField]) field.value = ''
+    const fields = [dateField, timeField, untilField]
+    for (const field of [...fields, ...fields]) field.value = ''
   }
 
   function save(event?: Event) {
@@ -101,7 +104,8 @@
     if (steps?.typed()) return void steps.add().then((added) => added && save())
     const same = chosen.length === original.tags.length && chosen.every((t) => original.tags.includes(t))
     const at = date ? time : ''
-    const sameDue = date === (original.date ?? '') && at === (original.time ?? '')
+    const last = date ? until : ''
+    const sameDue = date === (original.date ?? '') && at === (original.time ?? '') && last === (original.until ?? '')
     onsave({
       cmd: 'update',
       id: original.id,
@@ -112,7 +116,7 @@
       tags: same ? undefined : $state.snapshot(chosen),
       projects: project?.id === inProjects(original.projects)?.id ? undefined : (project?.projects ?? []),
       parent: parent?.id === above?.id ? undefined : (parent?.id ?? ''),
-      due: sameDue ? undefined : { date: date || null, time: at || null },
+      due: sameDue ? undefined : { date: date || null, time: at || null, end: last || null },
       repeat: repeat === original.repeats ? undefined : repeat,
     })
     onclose()
@@ -120,7 +124,7 @@
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key === 'Enter' && event.metaKey) save(event)
-    else if (event.key === 'Escape' && event.target === dateField) {
+    else if (event.key === 'Escape' && (event.target === dateField || event.target === untilField)) {
       // Closes the calendar, which goes with the focus, instead of the whole form.
       event.preventDefault()
       dialog.focus()
@@ -171,19 +175,27 @@
       </select>
     </label>
     <div class="row" role="group" aria-labelledby="due-label">
-      <div id="due-label">{@render name('calendar', 'Deadline')}</div>
+      <div id="due-label">{@render name('calendar', until ? 'Mulai' : 'Deadline')}</div>
       <div class="due">
-        <span class={{ empty: !date }}>
+        <span class={['field', { empty: !date }]}>
           <input type="date" aria-label="Tanggal" max="9999-12-31" bind:this={dateField} bind:value={date} />
           <span class="nothing" aria-hidden="true">Tanpa deadline</span>
         </span>
-        <span class={{ empty: !time }}>
-          <input type="time" aria-label="Jam" bind:this={timeField} bind:value={time} disabled={!date} />
+        <span class={['field', { empty: !time }]}>
+          <input type="time" aria-label="Jam" bind:this={timeField} bind:value={time} disabled={!date || (!!until && !time)} />
           <span class="nothing" aria-hidden="true">Tanpa jam</span>
         </span>
         <button type="button" class="button" aria-label="Hapus deadline" onclick={clearDue}>Hapus</button>
       </div>
     </div>
+    <!-- A range has whole days: a time and a last day exclude each other, so that neither goes missing unseen. -->
+    <label class="row">
+      {@render name('calendar', 'Sampai')}
+      <span class={['field', { empty: !until }]}>
+        <input type="date" min={date} max="9999-12-31" bind:this={untilField} bind:value={until} disabled={!date || !!time} />
+        <span class="nothing" aria-hidden="true">Tanpa rentang</span>
+      </span>
+    </label>
     <label class="row">
       {@render name('repeat', 'Berulang')}
       <input type="text" bind:value={repeat} placeholder="Contoh: tiap senin, setiap 2 minggu" autocomplete="off" oninput={checkRepeat} aria-invalid={!repeatOk} aria-describedby="repeat-error" />
@@ -273,15 +285,15 @@
     gap: 8px;
   }
 
-  .due > span {
+  .field {
     display: grid;
   }
 
-  .due > span > * {
+  .field > * {
     grid-area: 1 / 1;
   }
 
-  .due > span:has(:disabled) {
+  .field:has(:disabled) {
     opacity: 0.5;
   }
 

@@ -39,9 +39,19 @@ impl Fields {
         self.due = due;
     }
 
-    /// Moves the task to `date`, keeping its time of day and duration unless `time` replaces them.
+    /// Moves the task to `date`, keeping its time of day and duration unless `time` replaces them. Of a range of days
+    /// only the start moves, because its end is the deadline. From the deadline on, `date` is all that is left.
     pub fn reschedule(&mut self, date: Option<NaiveDate>, time: Option<NaiveTime>) {
         let Some(date) = date else { return self.set_due(None) };
+        let mut due = self.shifted(date, time);
+        if let Ok(start) = due.start.parse() {
+            due = Due::days(start, self.due.as_ref().and_then(Due::until));
+        }
+        self.set_due(Some(due));
+    }
+
+    /// The due date moved to `date` as a whole, its end included.
+    fn shifted(&self, date: NaiveDate, time: Option<NaiveTime>) -> Due {
         let old = self.due.as_ref().and_then(|d| Some((d.local()?, d.end.clone())));
         let kept_time = old.as_ref().and_then(|((_, time), _)| *time);
         let start = Due::at(date, time.or(kept_time));
@@ -59,7 +69,7 @@ impl Fields {
             let to: NaiveDate = due.end.as_ref()?.parse().ok()?;
             time.is_none().then(|| (date + (to - from)).to_string())
         });
-        self.set_due(Some(Due { end, ..start }));
+        Due { end, ..start }
     }
 
     pub fn complete(&mut self) {
@@ -76,7 +86,7 @@ impl Fields {
     /// The next task of a repeating series: the same task, active again on `date`.
     pub fn repeated(&self, date: NaiveDate, recurrence: String) -> Self {
         let mut next = Fields { done: false, status: None, recurrence, ..self.clone() };
-        next.reschedule(Some(date), None);
+        next.set_due(Some(self.shifted(date, None)));
         next
     }
 
@@ -116,6 +126,11 @@ impl Due {
         Due { start: date.to_string(), end: None }
     }
 
+    /// Whole days. An end that is not after the start is no end.
+    pub fn days(start: NaiveDate, end: Option<NaiveDate>) -> Self {
+        Due { end: end.filter(|end| *end > start).map(|end| end.to_string()), ..Due::on(start) }
+    }
+
     /// A local date, with a local time if given. A time skipped by a clock change moves on an hour.
     pub fn at(date: NaiveDate, time: Option<NaiveTime>) -> Self {
         let Some(time) = time else { return Due::on(date) };
@@ -134,6 +149,13 @@ impl Due {
         }
         let at = DateTime::parse_from_rfc3339(&self.start).ok()?.with_timezone(&Local);
         Some((at.date_naive(), Some(at.time())))
+    }
+
+    /// The last day in the system time zone, if that is after the first. It is the deadline then.
+    pub fn until(&self) -> Option<NaiveDate> {
+        let (first, _) = self.local()?;
+        let (last, _) = Due { start: self.end.clone()?, end: None }.local()?;
+        (last > first).then_some(last)
     }
 }
 
@@ -259,11 +281,57 @@ mod tests {
         let due = f.due.clone().unwrap();
         assert_eq!(due.end, Some(Due::at(day("2027-02-01").unwrap(), time("10:00:00")).start));
 
-        f.due = Some(Due::new("2026-12-30", Some("2027-01-02")));
-        f.reschedule(day("2027-01-10"), None);
-        assert_eq!(f.due, Some(Due::new("2027-01-10", Some("2027-01-13"))));
         f.reschedule(None, None);
         assert_eq!((f.due.clone(), f.status.as_deref()), (None, Some("Not started")));
+    }
+
+    #[test]
+    fn a_range_keeps_its_deadline_when_its_start_moves() {
+        let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+        let range = Due::new("2027-01-01", Some("2027-01-22"));
+        for (date, expected) in [
+            ("2027-01-03", Due::new("2027-01-03", Some("2027-01-22"))),
+            ("2026-12-30", Due::new("2026-12-30", Some("2027-01-22"))),
+            // From the deadline on, the new date is all that is left.
+            ("2027-01-22", Due::new("2027-01-22", None)),
+            ("2027-02-01", Due::new("2027-02-01", None)),
+        ] {
+            let mut f = Fields { due: Some(range.clone()), ..Fields::new("x") };
+            f.reschedule(Some(day(date)), None);
+            assert_eq!(f.due, Some(expected), "{date}");
+        }
+        // Whole days have no time, so a time makes it a single moment.
+        let nine = "09:00:00".parse::<NaiveTime>().ok();
+        let mut f = Fields { due: Some(range.clone()), ..Fields::new("x") };
+        f.reschedule(Some(day("2027-01-03")), nine);
+        assert_eq!(f.due, Some(Due::at(day("2027-01-03"), nine)));
+        // The next one of a series moves as a whole.
+        let f = Fields { due: Some(range), ..Fields::new("x") };
+        let next = f.repeated(day("2027-02-01"), String::new());
+        assert_eq!(next.due, Some(Due::new("2027-02-01", Some("2027-02-22"))));
+        assert_eq!(next.status.as_deref(), Some("Backlog"));
+    }
+
+    #[test]
+    fn only_a_later_day_makes_a_range() {
+        let day = |s: &str| s.parse::<NaiveDate>().unwrap();
+        let at = |date: &str, time: &str| Due::at(day(date), time.parse().ok()).start;
+        let timed = |start: String, end: String| Due { start, end: Some(end) };
+        for (due, expected) in [
+            (Due::new("2027-01-01", None), None),
+            (Due::new("2027-01-01", Some("2027-01-22")), Some(day("2027-01-22"))),
+            (Due::new("2027-01-01", Some("2027-01-01")), None),
+            (Due::new("2027-01-05", Some("2027-01-01")), None),
+            (timed(at("2027-01-01", "09:00:00"), at("2027-01-01", "11:30:00")), None),
+            (timed(at("2027-01-01", "09:00:00"), at("2027-01-03", "11:30:00")), Some(day("2027-01-03"))),
+        ] {
+            assert_eq!(due.until(), expected, "{due:?}");
+        }
+        assert_eq!(
+            Due::days(day("2027-01-01"), Some(day("2027-01-02"))),
+            Due::new("2027-01-01", Some("2027-01-02"))
+        );
+        assert_eq!(Due::days(day("2027-01-02"), Some(day("2027-01-02"))), Due::on(day("2027-01-02")));
     }
 
     #[test]

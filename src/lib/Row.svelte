@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Project, Task } from './backend.ts'
-  import { label } from './dates.ts'
+  import { deadline, dueLabel } from './list.ts'
   import Icon, { type IconName } from './Icon.svelte'
 
   let {
@@ -38,8 +38,9 @@
   const rank = $derived(task.priority ? priorities.indexOf(task.priority) : -1)
   const places = $derived(task.projects.filter((id) => id !== within).map((id) => projects.get(id)))
   const parent = $derived(task.nested ? null : task.parent_title)
-  const when = $derived(task.complete || !task.date ? '' : task.date < today ? 'late' : task.date === today ? 'now' : '')
-  const due = $derived(task.date && [label(task.date, today), task.time].filter(Boolean).join(' '))
+  const last = $derived(task.complete ? null : deadline(task))
+  const when = $derived(!last ? '' : last < today ? 'late' : last === today ? 'now' : '')
+  const due = $derived(dueLabel(task, today))
   const details = $derived(due || parent || places.length || task.steps[1] || (task.repeats && !task.complete) || task.tags.length)
 </script>
 
