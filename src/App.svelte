@@ -692,6 +692,18 @@
     ]
   }
 
+  /** Escape, and Back on Android (`MainActivity`): closes what is on top. False if there is nothing to close. */
+  function back(): boolean {
+    const top = [...document.querySelectorAll('dialog')].filter((d) => d.open).at(-1)
+    if (top) top.close()
+    else if (drawer) drawer = false
+    else if (adding) stopAdding()
+    else if (view.kind === 'search') show(beforeSearch)
+    else return false
+    return true
+  }
+  Object.assign(window, { picuBack: back })
+
   function onkeydown(event: KeyboardEvent) {
     if (dialog) return
     const typing = 
@@ -750,10 +762,7 @@
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
         break
       case 'Escape':
-        if (drawer) drawer = false
-        else if (adding) stopAdding()
-        else if (view.kind === 'search') show(beforeSearch)
-        else return
+        if (!back()) return
         break
       case 'x':
         if (task) toggle(task)

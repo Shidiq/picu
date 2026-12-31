@@ -15,6 +15,10 @@ thiserror.workspace = true
 tokio.workspace = true
 uuid.workspace = true
 
+# Already there through reqwest.
+[target.'cfg(target_os = "android")'.dependencies]
+webpki-root-certs = "1.0.12"
+
 [dev-dependencies]
 wiremock.workspace = true
 

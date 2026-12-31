@@ -7,7 +7,7 @@ Talk to the user in Indonesian. Code, identifiers, commits and comments in Engli
 
 1. The UI never waits for the network. It reads and writes local SQLite only.
 2. Tasks are never lost or duplicated: offline, force quit and Notion errors included.
-3. Production is for the installed app only (approved 2026-12-22). Development, tests and trials use the test databases.
+3. Production is for the installed app (approved 2026-12-22) and the Android app "Picu" (approved 2026-12-31) only. Development, tests and trials use the test databases.
 4. Never trash pages or change the schema in production without the user's approval.
 5. The Notion and Todoist tokens live only in the macOS Keychain. Never in files, logs, arguments, git or chat.
 
@@ -33,6 +33,11 @@ The calendar is off by default too and has been on in production since 2026-12-2
 The Kuliah page (lectures) is off by default. It has a database of its own, `lectures.db`, and no migration. Trials use
 `logs` and `offerings` in `dev/test-ids.json`. In production since 2026-12-30, with the user's approval, after a
 backup and a comparison without differences. Design: `docs/superpowers/specs/2026-12-30-lectures-design.md`.
+Android has been cleared for production since 2026-12-31, with the user's approval, after a backup (`before-android-2026-12-31`), a
+comparison without differences and version 1.6.0 on the Mac. The app is "Picu" (`id.picu.android`), next to "Picu Uji"
+(`id.picu.android.trial`). An older Mac app must never run beside it: it would make the next task of a series twice.
+iPad and iPhone stay on the test databases.
+
 The user's lecture notes and student data are private: only fictional ones in code, tests, logs, pictures and commits.
 
 ## Architecture
@@ -58,8 +63,11 @@ The user's lecture notes and student data are private: only fictional ones in co
   `lectures`: the thread, switch and status event of the lectures, and the lecture whose reminder was clicked.
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
-- `src-ios`: trial shell for iPad and iPhone, so far only in the Simulator and on the test databases. Same core and UI, without
-  reminders, calendar, Todoist and lectures. Its token is in the Keychain of the device, typed by the user into `Token.svelte`.
+- `src-mobile`: one shell for iPad, iPhone and Android, on the test databases, and on Android also in production
+  (see "Status"). Same core and UI, without
+  reminders, calendar, Todoist and lectures. The user types the token into `Token.svelte`. iOS keeps it in the Keychain of the
+  device, Android encrypted with a key of the Android Keystore. What needs Kotlin is in `gen/android`: `DevicePlugin` (token,
+  links), called by `device.rs`, and `MainActivity` (Back). `gen/android` is committed, but not its `generated` folders.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
   `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row`, `Month`, `Board`, `Areas` and `Projects`
   only show and report. `lib/list.ts` filters and sorts what the core returned, and is pure.
@@ -83,7 +91,7 @@ Invariants to keep:
 - A repeating task gets its successor inside the transaction that shows it as done (`create_next`, called by `rebase`),
   whether the completion came from here or from Notion. A row seen for the first time is no completion, except a page that
   another Picu made after the last pull (`insert_remote`): it was begun and done while this one was not looking.
-- Only the Mac makes successors. iPad and iPhone call `Store::follow` before their engine starts, because two devices would
+- Only the Mac makes successors. iPad, iPhone and Android call `Store::follow` before their engine starts, because two devices would
   make two pages: a first create is sent without a search, and each may compute another date.
   The successor's ID derives from the finished task and the date. Reopening here takes back an untouched successor;
   reopening in Notion trashes nothing.
@@ -103,6 +111,9 @@ Invariants to keep:
 - The phone layout starts below the Mac window's minimum of 560 px: `max-width: 559px`, written in `App` (`phone`) and in the
   styles alike. There the sidebar is a drawer (`drawer`), and a tap on a row opens the form, which has "Buka di Notion".
   Fields need 16 px there, or iOS zooms in.
+- Android: Back runs `back` in `App`, the same as Escape, and with nothing to close Picu goes to the background. Certificates are
+  checked against Mozilla's roots from the build (`Client::new`), because Android's own check needs one more Kotlin library.
+  The address `#token` scrolls to an element with that ID, so there must be none.
 - In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
 - The folded connections in the sidebar still show whatever is offline or failed. Nothing may hide a failure.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a
@@ -230,6 +241,16 @@ its text is `src-tauri/Credits.rtf`.
 - iOS trial: `dev/ios.sh` builds `target/ios/Picu Uji.app` for the Simulator, with the Rust of rustup (keg-only; Mac builds keep
   Homebrew's). It reads `config.json` in its own container: put only the IDs of `dev/test-ids.json` there. Started with
   `SIMCTL_CHILD_PICU_ASK_TOKEN=1` it forgets the token and asks again. The Simulator cannot read the Mac's Keychain.
+- On a real iPad or iPhone: `dev/ios.sh <UDID>` builds, signs through `src-mobile/Device.xcodeproj` (which only wraps the binary of
+  cargo), installs and copies `dev/test-ids.json` as `config.json`. The Apple account is a free one: the app stops 7 days after
+  its profile was made. Needs Developer Mode on the device (`idevicedevmodectl -u <UDID> reveal` shows a missing menu) and,
+  the first time, the user's trust in Settings > General > VPN & Device Management. First run on an iPad on 2026-12-31.
+- Android: `dev/android.sh` builds `target/android/Picu-Uji.apk`, `dev/android.sh --production` builds `Picu.apk` for the real
+  databases. Both are signed with the debug key of this Mac and contain the database IDs, so never publish them. Never start
+  the production one with a real token anywhere but on the phone. `-f tauri/devtools` opens the page to an inspector: only for the
+  emulator (`Picu_Uji`), never for the phone. The phone gets the APK as a file: its Developer options stay off, because of the
+  user's banking apps. For the same reason nothing is installed on the iPhone. First run on the phone (realme, Android 15) on
+  2026-12-31: connected, and the banking apps still open.
 - Try the core: `cargo run -p picu-cli` prints the usage
 - Compare production with Picu, read-only: `python3 dev/production.py compare`. Back it up: `… backup`. `picu-cli` writes to the test databases
   only: with any other `PICU_IDS` file, `Config::read_only` refuses everything except reads and queries.

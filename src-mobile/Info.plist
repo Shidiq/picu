@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key><string>id.picu.ios.trial</string>
-	<key>CFBundleExecutable</key><string>picu-ios</string>
+	<key>CFBundleExecutable</key><string>picu-mobile</string>
 	<key>CFBundleName</key><string>Picu Uji</string>
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>0.0.1</string>

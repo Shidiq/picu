@@ -1,4 +1,4 @@
-//! The Notion token in the Keychain of this device.
+//! The Notion token in the Keychain of this device, or on Android encrypted by its Keystore.
 
 #[cfg(target_os = "ios")]
 mod item {
@@ -25,15 +25,18 @@ mod item {
     }
 }
 
+#[cfg(target_os = "android")]
+use crate::device as item;
+
 /// So that the workspace still builds on a Mac, where this shell never runs.
-#[cfg(not(target_os = "ios"))]
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
 mod item {
     pub fn token() -> Result<String, String> {
-        Err("Hanya untuk iOS".into())
+        Err("Hanya untuk ponsel dan tablet".into())
     }
 
     pub fn save(_token: &str) -> Result<(), String> {
-        Err("Hanya untuk iOS".into())
+        Err("Hanya untuk ponsel dan tablet".into())
     }
 
     pub fn forget() {}

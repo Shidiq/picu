@@ -107,7 +107,15 @@ type Result<T> = std::result::Result<T, ApiError>;
 
 impl Client {
     pub fn new(config: Config) -> Result<Self> {
-        let http = reqwest::Client::builder()
+        let http = reqwest::Client::builder();
+        // Android's own certificate check needs a Kotlin library, so there the roots of Mozilla come with the build.
+        #[cfg(target_os = "android")]
+        let http = http.tls_certs_only(
+            webpki_root_certs::TLS_SERVER_ROOT_CERTS
+                .iter()
+                .filter_map(|cert| reqwest::Certificate::from_der(cert).ok()),
+        );
+        let http = http
             .timeout(config.timeout)
             .connect_timeout(Duration::from_secs(10))
             .build()

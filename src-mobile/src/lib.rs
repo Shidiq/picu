@@ -1,6 +1,8 @@
-//! Trial shell for iPad and iPhone: the command bridge and a thread that runs the sync engine.
+//! Trial shell for iPad, iPhone and Android: the command bridge and a thread that runs the sync engine.
 //! No menu bar, Quick Add panel, reminders, calendar, Todoist or lectures.
 
+#[cfg(target_os = "android")]
+mod device;
 mod keychain;
 
 use std::path::Path;
@@ -66,8 +68,12 @@ fn open_in_notion(url: &str) -> Result<(), String> {
                 None,
             );
         }
+        Ok(())
     }
-    Ok(())
+    #[cfg(target_os = "android")]
+    return device::open(url);
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    Err("Hanya untuk ponsel dan tablet".into())
 }
 
 /// Todoist, the calendar and the lectures: `null` is how the page knows that they are off.
@@ -102,7 +108,7 @@ fn login_item() -> bool {
     false
 }
 
-/// Stays in the Keychain and in memory: never in a log, an error or an answer to the page.
+/// Stays in the Keychain (Android: encrypted by its Keystore) and in memory: never in a log, an error or an answer to the page.
 #[tauri::command]
 fn save_token(shell: State<Shell>, token: String) -> Result<(), String> {
     let token = token.trim();
@@ -114,8 +120,12 @@ fn save_token(shell: State<Shell>, token: String) -> Result<(), String> {
     Ok(())
 }
 
-fn main() {
-    tauri::Builder::default()
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(device::init());
+    builder
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -196,9 +206,13 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
 }
 
 fn start(dir: &Path) -> Result<Engine, String> {
-    let config = std::fs::read(dir.join("config.json")).map_err(|_| "Database Notion belum diatur")?;
+    // Nothing can be copied into the folder of an Android app, so there the IDs come with the build.
+    let config = std::fs::read_to_string(dir.join("config.json"))
+        .ok()
+        .or(option_env!("PICU_CONFIG").map(String::from))
+        .ok_or("Database Notion belum diatur")?;
     let config: Value =
-        serde_json::from_slice(&config).map_err(|e| format!("config.json tidak terbaca: {e}"))?;
+        serde_json::from_str(&config).map_err(|e| format!("config.json tidak terbaca: {e}"))?;
     let id = |key: &str| {
         config[key].as_str().map(String::from).ok_or_else(|| format!("config.json tidak memuat \"{key}\""))
     };
