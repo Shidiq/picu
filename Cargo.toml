@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/picu-core", "crates/picu-cli", "src-tauri"]
+members = ["crates/picu-core", "crates/picu-cli", "src-tauri", "src-ios"]
 
 [workspace.package]
 # Semantic versioning. The only place it is written; see "Versions" in CLAUDE.md.

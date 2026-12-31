@@ -1,0 +1,183 @@
+//! Trial shell for iPad and iPhone: the command bridge and a thread that runs the sync engine.
+//! No menu bar, Quick Add panel, reminders, calendar, Todoist or lectures.
+
+mod keychain;
+
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use picu_core::{App, Client, Command, Config, Engine, Signal, Status, Store, Timing};
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+struct Shell {
+    app: Mutex<App>,
+    status: Mutex<Status>,
+    signals: UnboundedSender<Signal>,
+}
+
+impl Shell {
+    fn signal(&self, signal: Signal) {
+        let _ = self.signals.send(signal);
+    }
+}
+
+#[tauri::command]
+fn call(shell: State<Shell>, command: Command) -> Result<Value, String> {
+    let signal = command.signal();
+    let result = shell.app.lock().unwrap_or_else(PoisonError::into_inner).run(command);
+    let result = result.map_err(|e| e.to_string())?;
+    if let Some(signal) = signal {
+        shell.signal(signal);
+    }
+    Ok(result)
+}
+
+#[tauri::command]
+fn status(shell: State<Shell>) -> Status {
+    shell.status.lock().unwrap_or_else(PoisonError::into_inner).clone()
+}
+
+#[tauri::command]
+fn visible(shell: State<Shell>, visible: bool) {
+    shell.signal(Signal::Visible(visible));
+}
+
+/// Todoist, the calendar and the lectures: `null` is how the page knows that they are off.
+#[tauri::command]
+fn todoist() -> Option<Status> {
+    None
+}
+
+#[tauri::command]
+fn calendar() -> Option<Status> {
+    None
+}
+
+#[tauri::command]
+fn lectures() -> Option<Status> {
+    None
+}
+
+#[tauri::command]
+fn clicked_lecture() -> Option<String> {
+    None
+}
+
+/// There is no global Quick Add shortcut and no opening at login.
+#[tauri::command]
+fn shortcut() -> &'static str {
+    ""
+}
+
+#[tauri::command]
+fn login_item() -> bool {
+    false
+}
+
+/// Stays in the Keychain and in memory: never in a log, an error or an answer to the page.
+#[tauri::command]
+fn save_token(shell: State<Shell>, token: String) -> Result<(), String> {
+    let token = token.trim();
+    if token.is_empty() {
+        return Err("Token masih kosong".into());
+    }
+    keychain::save(token)?;
+    shell.signal(Signal::Retry);
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let dir = app.path().app_data_dir()?;
+            std::fs::create_dir_all(&dir)?;
+            let (signals, receiver) = unbounded_channel();
+            app.manage(Shell {
+                app: Mutex::new(App::new(Store::open(&dir.join("picu.db"))?)),
+                status: Mutex::new(Status::Synced),
+                signals,
+            });
+            // For trials: forget the token and ask for a new one.
+            if std::env::var_os("PICU_ASK_TOKEN").is_some() {
+                keychain::forget();
+            }
+            let page = if keychain::token().is_err() { "index.html#token" } else { "index.html" };
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App(page.into())).build()?;
+            let handle = app.handle().clone();
+            std::thread::Builder::new().name("sync".into()).spawn(move || sync(&handle, &dir, receiver))?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            call,
+            status,
+            visible,
+            todoist,
+            calendar,
+            lectures,
+            clicked_lecture,
+            shortcut,
+            login_item,
+            save_token
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start");
+}
+
+fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(e) => return publish(app, Status::Failed { count: 0, reason: e.to_string() }),
+    };
+    runtime.block_on(async {
+        loop {
+            match start(dir) {
+                Ok(engine) => {
+                    let (mut status, mut changes) = (engine.status(), engine.changes());
+                    publish(app, status.borrow_and_update().clone());
+                    let handle = app.clone();
+                    tokio::spawn(async move {
+                        while status.changed().await.is_ok() {
+                            let now = status.borrow_and_update().clone();
+                            publish(&handle, now);
+                        }
+                    });
+                    let handle = app.clone();
+                    tokio::spawn(async move {
+                        while changes.changed().await.is_ok() {
+                            let _ = handle.emit("changed", ());
+                        }
+                    });
+                    return engine.run(signals).await;
+                }
+                Err(reason) => publish(app, Status::Failed { count: 0, reason }),
+            }
+            // The app keeps working locally; try again when the user asks to.
+            loop {
+                match signals.recv().await {
+                    None => return,
+                    Some(Signal::Retry) => break,
+                    Some(_) => {}
+                }
+            }
+        }
+    });
+}
+
+fn start(dir: &Path) -> Result<Engine, String> {
+    let config = std::fs::read(dir.join("config.json")).map_err(|_| "Database Notion belum diatur")?;
+    let config: Value =
+        serde_json::from_slice(&config).map_err(|e| format!("config.json tidak terbaca: {e}"))?;
+    let id = |key: &str| {
+        config[key].as_str().map(String::from).ok_or_else(|| format!("config.json tidak memuat \"{key}\""))
+    };
+    let config = Config::new(keychain::token()?, id("tasks")?, id("projects")?);
+    let client = Client::new(config).map_err(|e| e.to_string())?;
+    Engine::open(&dir.join("picu.db"), client, Timing::default()).map_err(|e| e.to_string())
+}
+
+fn publish(app: &AppHandle, status: Status) {
+    *app.state::<Shell>().status.lock().unwrap_or_else(PoisonError::into_inner) = status.clone();
+    let _ = app.emit("status", status);
+}

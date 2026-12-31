@@ -1,0 +1,22 @@
+[package]
+name = "picu-ios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+picu-core = { path = "../crates/picu-core" }
+serde_json.workspace = true
+tauri.workspace = true
+tokio.workspace = true
+
+# Already there through reqwest.
+[target.'cfg(target_os = "ios")'.dependencies]
+security-framework = "3.7.0"
+
+[lints]
+workspace = true

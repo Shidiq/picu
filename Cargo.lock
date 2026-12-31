@@ -2610,6 +2610,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "picu-ios"
+version = "1.5.0"
+dependencies = [
+ "picu-core",
+ "security-framework",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+]
+
+[[package]]
 name = "pin-project-lite"
 version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
