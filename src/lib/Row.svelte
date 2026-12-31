@@ -176,8 +176,11 @@
     opacity: 0;
   }
 
-  .check:hover path {
-    opacity: 0.5;
+  /* A touch counts as hovering until the next one, over whatever has moved there. */
+  @media (hover: hover) {
+    .check:hover path {
+      opacity: 0.5;
+    }
   }
 
   .rank0,
@@ -260,8 +263,17 @@
     margin-block: -4px;
   }
 
-  li:hover .actions {
-    display: flex;
+  /* Where nothing can hover they belong to the current row: iOS spends the first tap on what hovering reveals. */
+  @media (hover: hover) {
+    li:hover .actions {
+      display: flex;
+    }
+  }
+
+  @media (hover: none) {
+    .current .actions {
+      display: flex;
+    }
   }
 
   /* The date and the area say most, so they give way last. */
@@ -330,12 +342,14 @@
   }
 
   /* The buttons would cover the title. The keys and the edit form do the same. */
-  .card:hover .actions {
+  .card:hover .actions,
+  .card.current .actions {
     display: none;
   }
 
   @container (max-width: 520px) {
-    li:hover .actions {
+    li:hover .actions,
+    .current .actions {
       display: none;
     }
   }

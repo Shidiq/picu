@@ -90,6 +90,12 @@
   }
 
   export function reset() {
+    // iOS drops the keys that follow a value set by code, but not those that follow an edit.
+    // Not on the Mac, where Undo would bring the old text back.
+    if (navigator.maxTouchPoints) {
+      field.select()
+      document.execCommand('delete')
+    }
     text = ''
     ignored = []
     lecture = undefined
@@ -98,19 +104,21 @@
     field.focus()
   }
 
-  let saving = false
+  /** Empties the field before the task is saved, so that what is typed meanwhile starts the next one. */
   async function save() {
-    if (saving || !text.trim()) return
-    saving = true
+    if (!text.trim()) return
+    const sent = { text, ignored, lecture }
+    reset()
     try {
-      const added = await call<Added>({ cmd: 'add', text, ignored, view, lecture })
-      const from = lecture
-      reset()
-      onadded(added, !!from)
+      const added = await call<Added>({ cmd: 'add', view, ...sent })
+      onadded(added, !!sent.lecture)
     } catch (error) {
+      text = text ? `${sent.text} ${text}` : sent.text
+      ignored = [...sent.ignored, ...ignored]
+      lecture = sent.lecture
+      await tick()
+      read()
       onerror(String(error))
-    } finally {
-      saving = false
     }
   }
 

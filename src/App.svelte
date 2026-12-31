@@ -125,6 +125,8 @@
   let panel: SidebarPanel
   let beforeSearch: Page = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
+  /** How much of the page the keyboard of an iPad or iPhone covers. */
+  let covered = $state(0)
 
   const today = $derived(side?.today ?? '')
   const projects = $derived(new Map(side?.projects.map((p) => [p.id, p])))
@@ -796,6 +798,18 @@
     else if (!dialog) undo()
   }
 
+  $effect(() => {
+    const seen = window.visualViewport!
+    const measure = () =>
+      (covered = Math.max(0, document.documentElement.clientHeight - seen.height - seen.offsetTop))
+    seen.addEventListener('resize', measure)
+    seen.addEventListener('scroll', measure)
+    return () => {
+      seen.removeEventListener('resize', measure)
+      seen.removeEventListener('scroll', measure)
+    }
+  })
+
   follow(
     (next) => (status = next),
     (next) => (mirror = next),
@@ -983,7 +997,7 @@
   </main>
 </div>
 
-<div class="toast" role="status">
+<div class="toast" role="status" style:bottom="{covered + 16}px">
   {#if toast}
     <div class={{ error: toast.error }}>
       <span>{toast.text}</span>
@@ -1273,7 +1287,6 @@
 
   .toast {
     position: fixed;
-    bottom: 16px;
     left: var(--sidebar);
     right: 0;
     display: flex;

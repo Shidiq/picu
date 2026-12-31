@@ -96,6 +96,9 @@ Invariants to keep:
 - WebKit draws today and 12:30 in empty date and time fields, and calls a date field that was just emptied by code invalid
   until it is emptied again. `Editor` covers the first and `clearDue` does the second. Chromium does neither, so try such
   fields in a `WKWebView`.
+- iOS, tried in the Simulator (27.3): what `:hover` shows costs the first tap, so such rules need `@media (hover: hover)`. Keys that
+  follow a `value` set by code are dropped, those after `execCommand('delete')` are not (`reset` in `Composer`). The keyboard
+  covers the page without resizing it (`covered` in `App`).
 - In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
 - The folded connections in the sidebar still show whatever is offline or failed. Nothing may hide a failure.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a
