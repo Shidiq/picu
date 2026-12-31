@@ -99,6 +99,10 @@ Invariants to keep:
 - iOS, tried in the Simulator (27.3): what `:hover` shows costs the first tap, so such rules need `@media (hover: hover)`. Keys that
   follow a `value` set by code are dropped, those after `execCommand('delete')` are not (`reset` in `Composer`). The keyboard
   covers the page without resizing it (`covered` in `App`).
+  The key that hides the iPad's keyboard leaves the focus in the field, the iPhone's takes it away.
+- The phone layout starts below the Mac window's minimum of 560 px: `max-width: 559px`, written in `App` (`phone`) and in the
+  styles alike. There the sidebar is a drawer (`drawer`), and a tap on a row opens the form, which has "Buka di Notion".
+  Fields need 16 px there, or iOS zooms in.
 - In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
 - The folded connections in the sidebar still show whatever is offline or failed. Nothing may hide a failure.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a

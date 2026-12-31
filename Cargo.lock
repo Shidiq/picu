@@ -2613,6 +2613,8 @@ dependencies = [
 name = "picu-ios"
 version = "1.5.0"
 dependencies = [
+ "objc2-foundation",
+ "objc2-ui-kit",
  "picu-core",
  "security-framework",
  "serde_json",

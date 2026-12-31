@@ -115,6 +115,12 @@
     border-radius: 9px;
   }
 
+  @media (hover: none) {
+    li {
+      min-height: 44px;
+    }
+  }
+
   .nested {
     padding-left: 40px;
   }

@@ -14,8 +14,10 @@ serde_json.workspace = true
 tauri.workspace = true
 tokio.workspace = true
 
-# Already there through reqwest.
+# Already there through reqwest and tauri.
 [target.'cfg(target_os = "ios")'.dependencies]
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSString", "NSURL"] }
+objc2-ui-kit = { version = "0.3", features = ["UIApplication", "UIResponder", "block2"] }
 security-framework = "3.7.0"
 
 [lints]

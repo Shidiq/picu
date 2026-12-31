@@ -1,5 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte'
+  import { MediaQuery } from 'svelte/reactivity'
   import Areas from './lib/Areas.svelte'
   import Board from './lib/Board.svelte'
   import Composer from './lib/Composer.svelte'
@@ -125,6 +126,9 @@
   let panel: SidebarPanel
   let beforeSearch: Page = { kind: 'today' }
   let toastTimer: ReturnType<typeof setTimeout>
+  /** The width of an iPhone, where the sidebar is a drawer over the list. The same is in app.css. */
+  const phone = new MediaQuery('(max-width: 559px)')
+  let drawer = $state(false)
   /** How much of the page the keyboard of an iPad or iPhone covers. */
   let covered = $state(0)
 
@@ -334,6 +338,11 @@
     focusRow()
   }
 
+  function edit(task: Task) {
+    currentId = task.id
+    dialog = { kind: 'edit', task }
+  }
+
   async function show(next: Page) {
     target = { ...target, view: next }
     adding = false
@@ -390,6 +399,7 @@
       if (view.kind === 'search') show(beforeSearch)
       else panel.blurSearch(), focusRow()
     } else if (event.key === 'ArrowDown' || (event.key === 'Enter' && !event.isComposing)) {
+      drawer = false
       select(rows[0]?.id)
     } else return
     event.preventDefault()
@@ -740,7 +750,8 @@
         if (overdue.length) dialog = { kind: 'date', tasks: overdue }
         break
       case 'Escape':
-        if (adding) stopAdding()
+        if (drawer) drawer = false
+        else if (adding) stopAdding()
         else if (view.kind === 'search') show(beforeSearch)
         else return
         break
@@ -841,15 +852,15 @@
     current={task.id === currentId}
     within={view.kind === 'project' ? view.arg : null}
     ontoggle={() => toggle(task)}
-    onselect={() => select(task.id)}
-    onedit={() => (dialog = { kind: 'edit', task })}
+    onselect={() => (phone.current ? edit(task) : select(task.id))}
+    onedit={() => edit(task)}
     ondate={() => (dialog = { kind: 'date', tasks: [task] })}
     onmove={() => (dialog = { kind: 'project', task })}
     onopen={() => open(task)}
   />
 {/snippet}
 
-<div class="app">
+<div class={['app', { drawer }]}>
   <SidebarPanel
     bind:this={panel}
     bind:query
@@ -860,16 +871,20 @@
     {mirror}
     {agenda}
     {kuliah}
-    onshow={show}
+    onshow={(to) => ((drawer = false), show(to))}
     {onsearch}
     {onsearchkey}
-    onstatus={showDetails}
-    ondialog={showDialog}
+    onstatus={() => ((drawer = false), showDetails())}
+    ondialog={(kind) => ((drawer = false), showDialog(kind))}
   />
+  {#if drawer}<button class="scrim" aria-label="Tutup menu" onclick={() => (drawer = false)}></button>{/if}
 
-  <main>
+  <main inert={drawer && phone.current}>
     <div class="top" bind:offsetHeight={top}>
       <header data-tauri-drag-region>
+        <button class="icon-button menu" aria-label="Buka menu" aria-expanded={drawer} onclick={() => (drawer = true)}>
+          <Icon name="menu" size={20} />
+        </button>
         <span class="icon"><Icon name={headingIcon} size={18} /></span>
         <h1 title={heading}>{heading}</h1>
         {#if side}<p>{summary}</p>{/if}
@@ -946,8 +961,8 @@
           priorities={side.priorities}
           undated={arranged.length - rows.length}
           onmonth={turn}
-          onselect={(task) => select(task.id)}
-          onedit={(task) => (dialog = { kind: 'edit', task })}
+          onselect={(task) => (phone.current ? edit(task) : select(task.id))}
+          onedit={edit}
           onundated={showUndated}
         />
       {:else if shape === 'board' && arranged.length}
@@ -997,7 +1012,7 @@
   </main>
 </div>
 
-<div class="toast" role="status" style:bottom="{covered + 16}px">
+<div class="toast" role="status" style:bottom="calc(16px + max({covered}px, env(safe-area-inset-bottom)))">
   {#if toast}
     <div class={{ error: toast.error }}>
       <span>{toast.text}</span>
@@ -1028,6 +1043,7 @@
     tags={side?.tags ?? []}
     onsave={(command) => run(command, 'Perubahan disimpan')}
     onchange={refresh}
+    onopen={() => dialog?.kind === 'edit' && open(dialog.task)}
     onclose={closeDialog}
   />
 {:else if dialog?.kind === 'lecture'}
@@ -1079,6 +1095,7 @@
     display: grid;
     grid-template-columns: var(--sidebar) 1fr;
     height: 100%;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   }
 
   main {
@@ -1114,7 +1131,7 @@
   main {
     /* Wide windows get wider margins, not longer lines. */
     --edge: max(26px, (100cqw - 1080px) / 2);
-    margin: 8px 8px 8px 0;
+    margin: 8px 8px max(8px, env(safe-area-inset-bottom)) 0;
     overflow: hidden;
     background: var(--bg);
     border: 1px solid var(--line);
@@ -1331,6 +1348,66 @@
 
   .toast kbd {
     color: inherit;
+  }
+
+  .menu,
+  .scrim {
+    display: none;
+  }
+
+  @media (max-width: 559px) {
+    .app {
+      grid-template-columns: 1fr;
+      background: var(--bg);
+    }
+
+    .app > :global(aside) {
+      display: none;
+    }
+
+    .drawer > :global(aside) {
+      position: fixed;
+      z-index: 3;
+      inset: 0 auto 0 0;
+      display: flex;
+      width: min(320px, 84vw);
+      padding-top: env(safe-area-inset-top);
+      background: var(--side);
+      box-shadow: var(--shadow);
+    }
+
+    .scrim {
+      position: fixed;
+      z-index: 2;
+      inset: 0;
+      display: block;
+      background: light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.4));
+    }
+
+    main {
+      margin: 0;
+      border-width: 0;
+      border-radius: 0;
+    }
+
+    .list {
+      padding-bottom: calc(64px + env(safe-area-inset-bottom));
+    }
+
+    .menu {
+      display: grid;
+      width: 36px;
+      height: 36px;
+      margin-left: -8px;
+    }
+
+    header .button {
+      height: 36px;
+    }
+
+    .toast > div {
+      max-width: calc(100% - 24px);
+    }
   }
 
   @container (max-width: 520px) {

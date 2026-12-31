@@ -44,6 +44,32 @@ fn visible(shell: State<Shell>, visible: bool) {
     shell.signal(Signal::Visible(visible));
 }
 
+/// Opens the Notion app if it is there, and otherwise the browser.
+#[tauri::command]
+fn open_in_notion(url: &str) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Tautan Notion tidak valid".into());
+    }
+    #[cfg(target_os = "ios")]
+    {
+        use objc2_foundation::{MainThreadMarker, NSDictionary, NSString, NSURL};
+        use objc2_ui_kit::UIApplication;
+
+        let url = NSURL::URLWithString(&NSString::from_str(url)).ok_or("Tautan Notion tidak valid")?;
+        // Commands that are not async run on the main thread.
+        let main = MainThreadMarker::new().ok_or("Tautan Notion tidak bisa dibuka")?;
+        // SAFETY: the options are empty, so their types cannot be wrong.
+        unsafe {
+            UIApplication::sharedApplication(main).openURL_options_completionHandler(
+                &url,
+                &NSDictionary::new(),
+                None,
+            );
+        }
+    }
+    Ok(())
+}
+
 /// Todoist, the calendar and the lectures: `null` is how the page knows that they are off.
 #[tauri::command]
 fn todoist() -> Option<Status> {
@@ -116,6 +142,7 @@ fn main() {
             call,
             status,
             visible,
+            open_in_notion,
             todoist,
             calendar,
             lectures,

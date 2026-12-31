@@ -19,6 +19,9 @@
     onerror: (message: string) => void
   } = $props()
 
+  /** An iPad or iPhone, where there may be no Esc. */
+  const touch = navigator.maxTouchPoints > 0
+
   let text = $state('')
   /** The lecture the task comes from. */
   let lecture: string | undefined
@@ -82,6 +85,11 @@
     }
   }
 
+  /** Left empty, it goes away. Not at once: iOS takes the focus away for a moment while it shows the keyboard. */
+  function onblur() {
+    if (touch) setTimeout(() => field && document.activeElement !== field && !text.trim() && onclose(), 200)
+  }
+
   function oninput() {
     if (/[\r\n]/.test(text)) text = text.replace(/\s*[\r\n]+\s*/g, ' ')
     // Once the words are gone, typing them again means it.
@@ -92,7 +100,7 @@
   export function reset() {
     // iOS drops the keys that follow a value set by code, but not those that follow an edit.
     // Not on the Mac, where Undo would bring the old text back.
-    if (navigator.maxTouchPoints) {
+    if (touch) {
       field.select()
       document.execCommand('delete')
     }
@@ -169,6 +177,7 @@
       bind:value={text}
       {oninput}
       {onkeydown}
+      {onblur}
     ></textarea>
   </div>
   {#if names.length}
@@ -183,7 +192,7 @@
       {/each}
     </ul>
   {/if}
-  <p id="facts" role="status">{facts.length ? facts.join('  ·  ') : 'Enter menyimpan, Esc menutup'}</p>
+  <p id="facts" role="status">{facts.length ? facts.join('  ·  ') : touch ? 'Enter menyimpan' : 'Enter menyimpan, Esc menutup'}</p>
 </div>
 
 <style>
@@ -208,6 +217,13 @@
 
   .mirror {
     color: transparent;
+  }
+
+  @media (max-width: 559px) {
+    .mirror,
+    textarea {
+      font-size: 16px;
+    }
   }
 
   mark {

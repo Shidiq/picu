@@ -367,7 +367,7 @@
   section {
     container-type: inline-size;
     flex: none;
-    padding: 8px 12px;
+    padding: 8px 12px max(8px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--line);
   }
 
@@ -426,6 +426,26 @@
     display: flex;
     gap: 4px;
     margin-top: 6px;
+  }
+
+  @media (hover: none) {
+    .drag {
+      height: 12px;
+    }
+
+    .nav {
+      padding-block: 9px;
+    }
+
+    .service {
+      height: 36px;
+    }
+  }
+
+  @media (max-width: 559px) {
+    .resize {
+      display: none;
+    }
   }
 
   @container (max-width: 210px) {

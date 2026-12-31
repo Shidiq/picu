@@ -14,6 +14,7 @@
     tags,
     onsave,
     onchange,
+    onopen,
     onclose,
   }: {
     task: Task
@@ -25,6 +26,7 @@
     onsave: (command: Command) => void
     /** Subtasks are saved right away, without the rest of the form. */
     onchange: () => void
+    onopen: () => void
     onclose: () => void
   } = $props()
 
@@ -65,7 +67,11 @@
     ...current.filter((c) => c && !options.includes(c)),
   ]
 
-  $effect(() => dialog.showModal())
+  $effect(() => {
+    dialog.showModal()
+    // Otherwise the title has the focus, and its keyboard covers half of the form.
+    if (matchMedia('(hover: none)').matches) dialog.focus()
+  })
 
   /** Notion allows several projects. The field shows them all and replaces them with one. */
   function inProjects(ids: string[]): Choice | null {
@@ -208,6 +214,7 @@
       <div><TagInput options={withCurrent(tags, original.tags)} bind:chosen /></div>
     </div>
     <footer>
+      <button type="button" class="button open" onclick={onopen}>Buka di Notion</button>
       <button type="button" class="button" onclick={onclose}>Batal</button>
       <button type="submit" class="button primary">Simpan</button>
     </footer>
@@ -333,5 +340,36 @@
     margin: 4px -20px -16px;
     padding: 12px 20px 16px;
     background: var(--sheet);
+  }
+
+  /* Only where the row has no room for its buttons. */
+  .open {
+    display: none;
+    margin-right: auto;
+  }
+
+  @media (max-width: 559px) {
+    dialog {
+      width: calc(100vw - 16px);
+      max-height: calc(100vh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+      margin-top: calc(8px + env(safe-area-inset-top));
+    }
+
+    form {
+      --label: 112px;
+    }
+
+    .open {
+      display: block;
+    }
+
+    /* Two fields side by side are too narrow for a date in words. */
+    .due {
+      grid-template-columns: 1fr auto;
+    }
+
+    .due .field:first-child {
+      grid-column: 1 / -1;
+    }
   }
 </style>

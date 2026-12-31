@@ -120,6 +120,11 @@ input[type='time'] {
   height: 32px;
 }
 
+/* iOS centers it. */
+::-webkit-date-and-time-value {
+  text-align: left;
+}
+
 textarea {
   resize: vertical;
 }
@@ -188,7 +193,7 @@ textarea {
 dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 120px);
-  margin-top: 72px;
+  margin-top: calc(72px + env(safe-area-inset-top));
   padding: 0;
   color: var(--text);
   background: var(--sheet);
@@ -217,6 +222,34 @@ dialog::backdrop {
 kbd {
   font: inherit;
   color: var(--muted);
+}
+
+/* iPad and iPhone without a keyboard. */
+@media (hover: none) {
+  button kbd,
+  input + kbd {
+    display: none;
+  }
+}
+
+/* iPhone, and a narrow window on the iPad. The one on the Mac is never below 560px. The same width is in App. */
+@media (max-width: 559px) {
+  :root {
+    /* The sidebar lies over the list, see App. */
+    --sidebar: 0px;
+  }
+
+  /* iOS zooms in on smaller text when it gets the focus. */
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
+
+  dialog {
+    max-height: calc(100vh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    margin-top: calc(16px + env(safe-area-inset-top));
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {
