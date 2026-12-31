@@ -245,6 +245,22 @@ export function openInNotion(url: string): Promise<void> {
   return native ? invoke('open_in_notion', { url }) : Promise.resolve()
 }
 
+/** Asks Notion for changes, and fails with the reason if it did not answer. */
+export async function sync(): Promise<void> {
+  if (!native) return
+  let stop = () => {}
+  try {
+    await new Promise<void>((resolve, reject) => {
+      listen<string | null>('refreshed', ({ payload }) => (payload === null ? resolve() : reject(payload)))
+        // Asked only once someone listens, or a quick answer would be lost.
+        .then((off) => ((stop = off), call({ cmd: 'refresh' })))
+        .catch(reject)
+    })
+  } finally {
+    stop()
+  }
+}
+
 /** Whether Picu opens at login, after changing it if `on` is given. */
 export function loginItem(on?: boolean): Promise<boolean> {
   return native ? invoke('login_item', { on }) : Promise.resolve(false)

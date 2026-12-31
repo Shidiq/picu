@@ -13,6 +13,7 @@
   import Month from './lib/Month.svelte'
   import Picker, { type Option } from './lib/Picker.svelte'
   import Projects from './lib/Projects.svelte'
+  import Pull from './lib/Pull.svelte'
   import Row from './lib/Row.svelte'
   import Settings from './lib/Settings.svelte'
   import Shortcut from './lib/Shortcut.svelte'
@@ -29,6 +30,7 @@
     native,
     openInNotion,
     shortcut,
+    sync,
     todoist,
     type Added,
     type Command,
@@ -99,6 +101,8 @@
   let broken = $state('')
   let side = $state.raw<Sidebar | null>(null)
   let status = $state.raw<Status>({ state: 'synced' })
+  /** The user asked Notion for changes and it has not answered yet. */
+  let syncing = $state(false)
   /** Null while the Todoist mirror is off. */
   let mirror = $state.raw<Status | null>(null)
   /** Null while tasks are not sent to Calendar. */
@@ -236,6 +240,13 @@
 
   /** The store changed behind the page. The list stays where the user scrolled it. */
   const refresh = () => load(false)
+
+  /** Asked for by hand: the button, Cmd+R, or pulling the list down. News shows itself, so only a failure is said. */
+  async function syncNow() {
+    syncing = true
+    await sync().catch((error) => say(String(error), { error: true }))
+    syncing = false
+  }
 
   /** Reloads the list and sidebar. A slower, older answer never replaces a newer one. */
   async function load(byUser = true) {
@@ -670,7 +681,7 @@
           hint: l === nextLayout ? 'C' : undefined,
           run: () => void arrangeAs(l.kind),
         })),
-      { label: 'Sinkronkan sekarang', run: () => void run({ cmd: 'refresh' }) },
+      { label: 'Sinkronkan sekarang', hint: '⌘R', run: () => void syncNow() },
       { label: 'Status sinkronisasi dan konflik', run: showDetails },
       { label: 'Pengaturan', hint: '⌘,', run: () => showDialog('settings') },
       { label: 'Buka Picu saat login', hint: atLogin ? 'aktif' : 'nonaktif', run: toggleLogin },
@@ -714,6 +725,7 @@
       if (event.key === 'k') dialog = { kind: 'palette' }
       else if (event.key === 'n') startAdding()
       else if (event.key === 'f') panel.focusSearch(true)
+      else if (event.key === 'r') syncNow()
       else if (VIEWS[Number(event.key) - 1]) show({ kind: VIEWS[Number(event.key) - 1]!.kind })
       else if (event.key === '7') show({ kind: 'areas' })
       else if (event.key === '8') show({ kind: 'projects' })
@@ -897,6 +909,15 @@
         <span class="icon"><Icon name={headingIcon} size={18} /></span>
         <h1 title={heading}>{heading}</h1>
         {#if side}<p>{summary}</p>{/if}
+        <button
+          class={['icon-button', 'sync', { syncing }]}
+          aria-label="Sinkronkan sekarang"
+          aria-busy={syncing}
+          title="Sinkronkan sekarang (⌘R)"
+          onclick={syncNow}
+        >
+          <Icon name="refresh" />
+        </button>
         <button class="button" aria-label="Tambah tugas" onclick={startAdding}>
           <Icon name="add" /><span>Tambah tugas</span><kbd>A</kbd>
         </button>
@@ -929,6 +950,7 @@
         </div>
       {/if}
     </div>
+    <Pull {list} {top} onpull={syncNow} />
     <div class="list" bind:this={list} style:padding-top="{top + 6}px" style:scroll-padding-top="{top + 6}px">
       {#if broken}
         <div class="empty">
@@ -1194,6 +1216,32 @@
     height: 32px;
     margin-left: auto;
     padding: 0 10px 0 8px;
+  }
+
+  /* Fingers pull the list down instead. */
+  .sync {
+    display: none;
+  }
+
+  @media (hover: hover) {
+    .sync {
+      display: grid;
+      margin-left: auto;
+    }
+
+    header .sync + .button {
+      margin-left: 0;
+    }
+  }
+
+  .syncing :global(svg) {
+    animation: turn 800ms linear infinite;
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   header kbd {

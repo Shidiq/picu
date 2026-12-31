@@ -94,6 +94,8 @@ pub struct Engine {
     status: watch::Sender<Status>,
     /// Bumped whenever a sync may have changed what the UI shows.
     changes: watch::Sender<u64>,
+    /// The answer to the last `Signal::Focused`: why it brought nothing, `None` if Notion answered.
+    refreshed: watch::Sender<Option<String>>,
     /// Consecutive failed rounds of the run loop.
     failures: u32,
     /// Held for the engine's lifetime: two engines on one outbox could create duplicates.
@@ -109,8 +111,8 @@ impl Engine {
         })?;
         let store = Store::open(path)?;
         let status = watch::Sender::new(Status::Synced);
-        let mut engine =
-            Engine { store, api, timing, status, changes: watch::Sender::new(0), failures: 0, _lock: lock };
+        let (changes, refreshed) = (watch::Sender::new(0), watch::Sender::new(None));
+        let mut engine = Engine { store, api, timing, status, changes, refreshed, failures: 0, _lock: lock };
         engine.publish(None)?;
         Ok(engine)
     }
@@ -121,6 +123,11 @@ impl Engine {
 
     pub fn changes(&self) -> watch::Receiver<u64> {
         self.changes.subscribe()
+    }
+
+    /// Notifies after every round that `Signal::Focused` asked for, also when nothing is new or it failed.
+    pub fn refreshed(&self) -> watch::Receiver<Option<String>> {
+        self.refreshed.subscribe()
     }
 
     /// Sends every queued change that is due. Stops early when nothing more can get through.
@@ -394,6 +401,7 @@ impl Engine {
     pub async fn run(mut self, mut signals: mpsc::UnboundedReceiver<Signal>) {
         let (mut last_pull, mut last_reconcile): (Option<Instant>, Option<Instant>) = (None, None);
         let mut visible = true;
+        let mut asked = false;
         let mut trouble: Option<SyncError> = None;
         loop {
             let interval = if visible { self.timing.pull_visible } else { self.timing.pull_background };
@@ -418,6 +426,9 @@ impl Engine {
                 self.failures = if trouble.is_some() { self.failures + 1 } else { 0 };
                 let _ = self.publish(trouble.as_ref());
             }
+            if std::mem::take(&mut asked) {
+                self.refreshed.send_replace(trouble.as_ref().map(ToString::to_string));
+            }
 
             let halted = matches!(trouble, Some(SyncError::Api(ApiError::Fatal(_))));
             let retry = (self.timing.retry * 2u32.pow(self.failures.min(8))).min(self.timing.retry_max);
@@ -432,7 +443,10 @@ impl Engine {
                 signal = signals.recv() => match signal {
                     None => return,
                     Some(Signal::Changed) => {}
-                    Some(Signal::Focused) => last_pull = None,
+                    Some(Signal::Focused) => {
+                        last_pull = None;
+                        asked = true;
+                    }
                     Some(Signal::Visible(now)) => visible = now,
                     Some(Signal::Retry) => {
                         trouble = self.store.retry_failed().err().map(SyncError::Store);

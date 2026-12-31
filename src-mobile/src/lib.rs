@@ -41,9 +41,13 @@ fn status(shell: State<Shell>) -> Status {
     shell.status.lock().unwrap_or_else(PoisonError::into_inner).clone()
 }
 
+/// The time a device sleeps does not count for the engine, so coming back always asks Notion.
 #[tauri::command]
 fn visible(shell: State<Shell>, visible: bool) {
     shell.signal(Signal::Visible(visible));
+    if visible {
+        shell.signal(Signal::Focused);
+    }
 }
 
 /// Opens the Notion app if it is there, and otherwise the browser.
@@ -172,9 +176,10 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
     };
     runtime.block_on(async {
         loop {
-            match start(dir) {
+            let reason = match start(dir) {
                 Ok(engine) => {
                     let (mut status, mut changes) = (engine.status(), engine.changes());
+                    let mut refreshed = engine.refreshed();
                     publish(app, status.borrow_and_update().clone());
                     let handle = app.clone();
                     tokio::spawn(async move {
@@ -189,15 +194,24 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
                             let _ = handle.emit("changed", ());
                         }
                     });
+                    let handle = app.clone();
+                    tokio::spawn(async move {
+                        while refreshed.changed().await.is_ok() {
+                            let failure = refreshed.borrow_and_update().clone();
+                            let _ = handle.emit("refreshed", failure);
+                        }
+                    });
                     return engine.run(signals).await;
                 }
-                Err(reason) => publish(app, Status::Failed { count: 0, reason }),
-            }
+                Err(reason) => reason,
+            };
+            publish(app, Status::Failed { count: 0, reason: reason.clone() });
             // The app keeps working locally; try again when the user asks to.
             loop {
                 match signals.recv().await {
                     None => return,
                     Some(Signal::Retry) => break,
+                    Some(Signal::Focused) => drop(app.emit("refreshed", &reason)),
                     Some(_) => {}
                 }
             }

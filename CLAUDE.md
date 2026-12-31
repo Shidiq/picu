@@ -114,6 +114,10 @@ Invariants to keep:
 - Android: Back runs `back` in `App`, the same as Escape, and with nothing to close Picu goes to the background. Certificates are
   checked against Mozilla's roots from the build (`Client::new`), because Android's own check needs one more Kotlin library.
   The address `#token` scrolls to an element with that ID, so there must be none.
+- Pull to refresh (`Pull`) exists only for touch. On the Mac the button and Cmd+R stand in for it, and all call `syncNow` in `App`.
+  `Engine::refreshed` answers every `Signal::Focused`, also when nothing is new or it failed: `status` and `changes` stay still
+  then, and the ring would turn forever. On iPad, iPhone and Android coming back to Picu asks Notion at once, because the
+  engine's clock may stand still while the device sleeps.
 - In `App`, `load` may scroll to the current row and `refresh` may not: changes from sync must not move the list.
 - The folded connections in the sidebar still show whatever is offline or failed. Nothing may hide a failure.
 - The board exists only in Today (`shape` in `App`). Its columns come from `columns` in `lib/list.ts`. `Not started` is never a

@@ -504,6 +504,32 @@ async fn run_loop_pushes_on_signal_and_pulls_on_focus() {
 }
 
 #[tokio::test]
+async fn every_refresh_is_answered_also_without_news_and_after_a_failure() {
+    let world = World::new().await;
+    let engine = world.engine();
+    let mut refreshed = engine.refreshed();
+    let (signals, rx) = tokio::sync::mpsc::unbounded_channel();
+    let ui = async {
+        // Nothing in Notion, so neither the status nor the changes move.
+        signals.send(Signal::Focused).unwrap();
+        refreshed.changed().await.unwrap();
+        assert_eq!(*refreshed.borrow_and_update(), None);
+
+        world.notion(|n| n.faults.push(("POST /data_sources", Fault::Refuse(401, None, json!({})))));
+        signals.send(Signal::Focused).unwrap();
+        refreshed.changed().await.unwrap();
+        assert!(refreshed.borrow_and_update().is_some());
+
+        // The engine now waits for a retry, but whoever asks still hears why.
+        signals.send(Signal::Focused).unwrap();
+        refreshed.changed().await.unwrap();
+        assert!(refreshed.borrow_and_update().is_some());
+        drop(signals);
+    };
+    tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(engine.run(rx), ui) }).await.unwrap();
+}
+
+#[tokio::test]
 async fn only_one_engine_may_use_a_database() {
     let world = World::new().await;
     let _engine = world.engine();

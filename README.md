@@ -31,6 +31,7 @@ Semua data di gambar fiktif.
 | `⌘K` | Semua perintah |
 | `⌘,` | Pengaturan: buka saat login, pintasan Quick Add, Kuliah, Google Calendar, Todoist |
 | `⌘Z` | Urungkan |
+| `⌘R` | Sinkronkan sekarang, sama dengan tombol panah melingkar di kanan atas |
 | `⌘O` | Buka page di Notion |
 | `⌘/` | Daftar semua pintasan, juga ada di menu Help |
 

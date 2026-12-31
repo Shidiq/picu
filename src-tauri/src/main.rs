@@ -256,9 +256,10 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
             }
         });
         loop {
-            match start(dir) {
+            let reason = match start(dir) {
                 Ok(engine) => {
                     let (mut status, mut changes) = (engine.status(), engine.changes());
+                    let mut refreshed = engine.refreshed();
                     publish(app, status.borrow_and_update().clone());
                     let handle = app.clone();
                     tokio::spawn(async move {
@@ -274,18 +275,25 @@ fn sync(app: &AppHandle, dir: &Path, mut signals: UnboundedReceiver<Signal>) {
                             handle.state::<Todoist>().signal(Signal::Changed);
                         }
                     });
+                    let handle = app.clone();
+                    tokio::spawn(async move {
+                        while refreshed.changed().await.is_ok() {
+                            let failure = refreshed.borrow_and_update().clone();
+                            let _ = handle.emit("refreshed", failure);
+                        }
+                    });
                     return engine.run(signals).await;
                 }
-                Err(reason) => {
-                    let count = Store::open(&dir.join("picu.db")).and_then(|s| s.pending()).unwrap_or(0);
-                    publish(app, Status::Failed { count, reason });
-                }
-            }
+                Err(reason) => reason,
+            };
+            let count = Store::open(&dir.join("picu.db")).and_then(|s| s.pending()).unwrap_or(0);
+            publish(app, Status::Failed { count, reason: reason.clone() });
             // The app keeps working locally; try again when the user asks to.
             loop {
                 match signals.recv().await {
                     None => return,
                     Some(Signal::Retry) => break,
+                    Some(Signal::Focused) => drop(app.emit("refreshed", &reason)),
                     Some(_) => {}
                 }
             }

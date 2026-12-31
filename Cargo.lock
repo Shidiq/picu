@@ -2566,7 +2566,7 @@ dependencies = [
 
 [[package]]
 name = "picu"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "block2",
  "chrono",
@@ -2586,7 +2586,7 @@ dependencies = [
 
 [[package]]
 name = "picu-cli"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "picu-core",
@@ -2596,7 +2596,7 @@ dependencies = [
 
 [[package]]
 name = "picu-core"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "chrono",
  "reqwest",
@@ -2612,7 +2612,7 @@ dependencies = [
 
 [[package]]
 name = "picu-mobile"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "objc2-foundation",
  "objc2-ui-kit",
