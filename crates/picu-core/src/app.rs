@@ -405,7 +405,8 @@ impl App {
                 let next = self.store.next_of(&id)?.map(row);
                 let recurrence = self.store.task(&id)?.map(|t| t.fields.recurrence).unwrap_or_default();
                 let unknown = !recurrence.is_empty() && recurrence.parse::<Rule>().is_err();
-                return Ok(json!({ "next": next, "unknown_rule": unknown }));
+                let elsewhere = !recurrence.is_empty() && !unknown && self.store.follows()?;
+                return Ok(json!({ "next": next, "unknown_rule": unknown, "elsewhere": elsewhere }));
             }
             Command::Reopen { id } => self.edit("Dibuka lagi", id, Fields::reopen)?,
             Command::Reschedule { ids, date, time } => {
@@ -1052,7 +1053,7 @@ mod tests {
 
         app.store.edit(custom.as_str().unwrap(), |f| f.recurrence = "FREQ=DAILY;COUNT=3".into()).unwrap();
         let done = call(&mut app, json!({ "cmd": "complete", "id": custom }));
-        assert_eq!(done, json!({ "next": null, "unknown_rule": true }));
+        assert_eq!(done, json!({ "next": null, "unknown_rule": true, "elsewhere": false }));
 
         let left: Vec<_> = view(&mut app, "inbox").iter().map(|r| r["title"].clone()).collect();
         assert_eq!(left, ["a"]);

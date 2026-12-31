@@ -217,6 +217,16 @@ impl Store {
         Ok(out)
     }
 
+    /// Leaves the next task of every series to Picu on the Mac. Two devices that both made it would
+    /// make it twice: their pages can be on the way at the same time, or carry different dates.
+    pub fn follow(&mut self) -> Result<()> {
+        if self.follows()? { Ok(()) } else { self.set_meta("follows", &true) }
+    }
+
+    pub fn follows(&self) -> Result<bool> {
+        Ok(self.meta("follows")?.unwrap_or_default())
+    }
+
     // ---- local changes -------------------------------------------------------------
 
     /// Saves a new task and queues it for Notion. Returns its ID.
@@ -922,7 +932,7 @@ fn discard(tx: &Transaction, id: &str) -> Result<()> {
 /// The new ID follows from the finished task and the date, so a completion that is seen again
 /// (after restoring an old database, say) leads to the same task and never to a second one.
 fn create_next(tx: &Transaction, id: &str, fields: &Fields, at: i64) -> Result<()> {
-    if !(fields.done || fields.status.as_deref() == Some("Done")) {
+    if !(fields.done || fields.status.as_deref() == Some("Done")) || meta(tx, "follows")? == Some(true) {
         return Ok(());
     }
     let Ok(rule) = fields.recurrence.parse::<Rule>() else { return Ok(()) };
@@ -1058,7 +1068,17 @@ fn insert_remote(tx: &Transaction, page: &RemotePage) -> Result<()> {
         params![page.id, millis(&page.created)],
     )?;
     tx.execute("UPDATE tasks SET client_id = ?2 WHERE id = ?1", params![page.id, page.client_id])?;
-    absorb_into(tx, &page.id, page)
+    absorb_into(tx, &page.id, page)?;
+
+    // Made by Picu on another device, and done there before this one ever saw it. Whatever is older than
+    // the last pull is history, and so is a twin: a copy made in Notion, which has the same Client ID.
+    let cursor: Option<DateTime<Utc>> = meta(tx, "pull_cursor")?;
+    let new = cursor.is_some_and(|at| millis(&page.created) >= at.timestamp_millis());
+    let twin = "SELECT count(*) > 1 FROM tasks WHERE client_id = ?1";
+    if new && page.client_id.is_some() && !tx.query_row(twin, [&page.client_id], |r| r.get(0))? {
+        create_next(tx, &page.id, &page.fields, millis(&page.last_edited))?;
+    }
+    Ok(())
 }
 
 /// Makes `page` the task's new base and logs remote values that a queued change will overwrite.

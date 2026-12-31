@@ -58,6 +58,8 @@ The user's lecture notes and student data are private: only fictional ones in co
   `lectures`: the thread, switch and status event of the lectures, and the lecture whose reminder was clicked.
   `config`: the only writer of `config.json`; it keeps every other setting.
   `login`: a launch agent that runs `open … --hidden`.
+- `src-ios`: trial shell for iPad and iPhone, so far only in the Simulator and on the test databases. Same core and UI, without
+  reminders, calendar, Todoist and lectures. Its token is in the Keychain of the device, typed by the user into `Token.svelte`.
 - `src`: Svelte 5 + TypeScript UI. No business rules here; dates arrive already in local time.
   `App` holds all state, keys and actions. `Sidebar`, `Toolbar`, `Row`, `Month`, `Board`, `Areas` and `Projects`
   only show and report. `lib/list.ts` filters and sorts what the core returned, and is pure.
@@ -79,7 +81,10 @@ Invariants to keep:
   a key pressed right after Enter must not be lost.
 - Edit > Undo in the menu bar is ours. The built-in item swallows Cmd+Z.
 - A repeating task gets its successor inside the transaction that shows it as done (`create_next`, called by `rebase`),
-  whether the completion came from here or from Notion. A row seen for the first time is never a completion.
+  whether the completion came from here or from Notion. A row seen for the first time is no completion, except a page that
+  another Picu made after the last pull (`insert_remote`): it was begun and done while this one was not looking.
+- Only the Mac makes successors. iPad and iPhone call `Store::follow` before their engine starts, because two devices would
+  make two pages: a first create is sent without a search, and each may compute another date.
   The successor's ID derives from the finished task and the date. Reopening here takes back an untouched successor;
   reopening in Notion trashes nothing.
 - A due date with a later last day is a range: it starts on the first day, and the last one is the deadline. Views select by
@@ -215,6 +220,9 @@ its text is `src-tauri/Credits.rtf`.
 - Run on another data folder: `env PICU_DIR="$HOME/Library/Application Support/id.picu.desktop/uji" target/release/picu`
   (without a `config.json` it stays local)
 - UI in a browser on a database copy: `PICU_DB=dev/ui.db cargo run --example serve` and `corepack pnpm dev`
+- iOS trial: `dev/ios.sh` builds `target/ios/Picu Uji.app` for the Simulator, with the Rust of rustup (keg-only; Mac builds keep
+  Homebrew's). It reads `config.json` in its own container: put only the IDs of `dev/test-ids.json` there. Started with
+  `SIMCTL_CHILD_PICU_ASK_TOKEN=1` it forgets the token and asks again. The Simulator cannot read the Mac's Keychain.
 - Try the core: `cargo run -p picu-cli` prints the usage
 - Compare production with Picu, read-only: `python3 dev/production.py compare`. Back it up: `… backup`. `picu-cli` writes to the test databases
   only: with any other `PICU_IDS` file, `Config::read_only` refuses everything except reads and queries.

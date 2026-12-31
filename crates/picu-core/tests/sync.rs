@@ -712,6 +712,78 @@ async fn a_restored_database_does_not_repeat_the_series() {
 }
 
 #[tokio::test]
+async fn two_devices_make_one_next_task() {
+    let world = World::new().await;
+    let (mac, mut mac_engine) = (world.store(), world.engine());
+    let (mut ipad, mut ipad_engine) = world.device("ipad.db");
+    ipad.follow().unwrap();
+    let page = world.notion(|n| n.add(repeating("FREQ=WEEKLY", "2099-01-05")));
+    mac_engine.pull().await.unwrap();
+    ipad_engine.pull().await.unwrap();
+
+    // Done on the iPad. Nothing follows until the Mac has seen it.
+    let id = ipad.view(&View::Inbox, today()).unwrap()[0].id.clone();
+    ipad.edit(&id, Fields::complete).unwrap();
+    drain(&mut ipad_engine, &ipad).await;
+    assert_eq!((ipad.next_of(&id).unwrap(), world.notion(|n| n.pages.len())), (None, 1));
+    mac_engine.pull().await.unwrap();
+    drain(&mut mac_engine, &mac).await;
+    ipad_engine.pull().await.unwrap();
+    assert_eq!(world.notion(|n| n.pages.len()), 2);
+
+    // Done in Notion, seen by both before either has sent anything.
+    let next = mac.next_of(&page).unwrap().unwrap().page_id.unwrap();
+    world.notion(|n| n.edit(&next, json!({ "Done": { "checkbox": true } })));
+    ipad_engine.pull().await.unwrap();
+    mac_engine.pull().await.unwrap();
+    drain(&mut ipad_engine, &ipad).await;
+    drain(&mut mac_engine, &mac).await;
+    ipad_engine.pull().await.unwrap();
+    assert_eq!(world.notion(|n| n.pages.len()), 3);
+    let active = ipad.view(&View::Inbox, today()).unwrap();
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].fields.due, Some(Due::new("2099-01-19", None)));
+}
+
+#[tokio::test]
+async fn a_series_begun_and_done_elsewhere_goes_on() {
+    let world = World::new().await;
+    let (mac, mut mac_engine) = (world.store(), world.engine());
+    let (mut ipad, mut ipad_engine) = world.device("ipad.db");
+    ipad.follow().unwrap();
+    world.notion(|n| n.add(json!({ "Nama Task": title("lama") })));
+    mac_engine.pull().await.unwrap();
+
+    // The Mac sleeps from before the task exists until after it is done.
+    let mut fields = Fields::new("rutin");
+    fields.recurrence = "FREQ=WEEKLY".into();
+    fields.set_due(Some(Due::new("2099-01-05", None)));
+    let id = ipad.create(fields).unwrap();
+    drain(&mut ipad_engine, &ipad).await;
+    ipad.edit(&id, Fields::complete).unwrap();
+    drain(&mut ipad_engine, &ipad).await;
+    for _ in 0..2 {
+        mac_engine.pull().await.unwrap();
+        drain(&mut mac_engine, &mac).await;
+    }
+    assert_eq!(world.notion(|n| n.pages.len()), 3);
+
+    // A copy made in Notion of the finished task is no second completion.
+    world.notion(|n| {
+        let copy = n.pages.values().find(|p| p.to_string().contains(&id)).unwrap()["properties"].clone();
+        n.add(copy)
+    });
+    mac_engine.pull().await.unwrap();
+    drain(&mut mac_engine, &mac).await;
+    assert_eq!(world.notion(|n| n.pages.len()), 4);
+
+    // For a new database all of it is history.
+    let (fresh, mut fresh_engine) = world.device("fresh.db");
+    fresh_engine.pull().await.unwrap();
+    assert_eq!(fresh.pending().unwrap(), 0);
+}
+
+#[tokio::test]
 async fn undoing_a_completion_trashes_only_the_next_page_and_it_can_come_back() {
     let world = World::new().await;
     let (mut store, mut engine) = (world.store(), world.engine());

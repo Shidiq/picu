@@ -191,6 +191,8 @@ export interface Completed {
   next: Task | null
   /** It repeats by a rule Picu does not understand, so nothing follows. */
   unknown_rule: boolean
+  /** On iPad and iPhone: Picu on the Mac makes the next one. */
+  elsewhere: boolean
 }
 
 export type Command =

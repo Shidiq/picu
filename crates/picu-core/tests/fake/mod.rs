@@ -1,7 +1,7 @@
 //! A stateful stand-in for the Notion API with injectable faults.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -330,12 +330,18 @@ impl World {
         self.engine_at(self.server.uri())
     }
 
+    /// A database of its own on the same Notion, as another device has it.
+    pub fn device(&self, name: &str) -> (Store, Engine) {
+        let path = self.path.with_file_name(name);
+        (Store::open(&path).unwrap(), self.engine_with(&path, self.server.uri(), false))
+    }
+
     pub fn engine_at(&self, base_url: String) -> Engine {
-        self.engine_with(base_url, false)
+        self.engine_with(&self.path, base_url, false)
     }
 
     pub fn read_only_engine(&self) -> Engine {
-        self.engine_with(self.server.uri(), true)
+        self.engine_with(&self.path, self.server.uri(), true)
     }
 
     pub fn lectures(&self) -> lectures::Lectures {
@@ -356,13 +362,13 @@ impl World {
         lectures::Engine::open(&path, Client::new(config).unwrap(), self.timing.clone()).unwrap()
     }
 
-    fn engine_with(&self, base_url: String, read_only: bool) -> Engine {
+    fn engine_with(&self, path: &Path, base_url: String, read_only: bool) -> Engine {
         let mut config = Config::new("test-token".into(), TASKS.into(), PROJECTS.into());
         config.base_url = base_url;
         config.read_only = read_only;
         config.timeout = Duration::from_millis(250);
         config.backoff = Duration::from_millis(20);
-        Engine::open(&self.path, Client::new(config).unwrap(), self.timing.clone()).unwrap()
+        Engine::open(path, Client::new(config).unwrap(), self.timing.clone()).unwrap()
     }
 }
 

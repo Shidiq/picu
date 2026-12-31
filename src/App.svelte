@@ -402,13 +402,15 @@
 
   async function complete(task: Task) {
     try {
-      const { next, unknown_rule } = await call<Completed>({ cmd: 'complete', id: task.id })
+      const { next, unknown_rule, elsewhere } = await call<Completed>({ cmd: 'complete', id: task.id })
       const when = next && dueLabel(next, today)
       const after = when
         ? `. Berikutnya ${when}`
         : unknown_rule
           ? `. Pengulangan “${task.repeats}” tidak dikenali, jadi tugas berikutnya tidak dibuat`
-          : ''
+          : elsewhere
+            ? '. Berikutnya dibuat di Mac'
+            : ''
       say(`Selesai: ${task.title}${after}`, { undo: true })
     } catch (error) {
       say(String(error), { error: true })

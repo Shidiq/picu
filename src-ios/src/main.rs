@@ -93,9 +93,12 @@ fn main() {
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
+            let mut store = Store::open(&dir.join("picu.db"))?;
+            // Before the engine starts: only the Mac makes the next task of a series.
+            store.follow()?;
             let (signals, receiver) = unbounded_channel();
             app.manage(Shell {
-                app: Mutex::new(App::new(Store::open(&dir.join("picu.db"))?)),
+                app: Mutex::new(App::new(store)),
                 status: Mutex::new(Status::Synced),
                 signals,
             });
